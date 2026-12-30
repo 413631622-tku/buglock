@@ -157,6 +157,7 @@
       font-weight: 600;
       box-shadow: var(--shadow-sm);
       word-break: break-word;
+      scroll-margin-top: 16px;
     }
 
     .message-box.visible {
@@ -193,7 +194,9 @@
       font-weight: 400;
       font-family: var(--font-mono);
       opacity: 0.9;
-      word-break: break-all;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
 
     .message-actions {
@@ -1019,6 +1022,10 @@
       el.messageDetail.textContent = detail;
       el.messageDetail.style.display = detail ? "block" : "none";
       el.messageActions.innerHTML = "";
+
+      if (type === "error" && typeof el.messageBox.scrollIntoView === "function") {
+        el.messageBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }
 
     function clearMessage() {
@@ -1029,44 +1036,140 @@
       el.messageActions.innerHTML = "";
     }
 
-    function truncateText(str, maxLen = 180) {
-      if (!str) return "";
-      const clean = String(str).replace(/\s+/g, " ").trim();
-      return clean.length > maxLen ? clean.slice(0, maxLen) + "…" : clean;
+    function safeStringify(value) {
+      if (value === undefined || value === null) return "";
+      if (typeof value === "string") return value;
+      if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+        return String(value);
+      }
+      try {
+        return JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function compactLongHex(text) {
+      return text.replace(/0x[0-9a-fA-F]{300,}/g, (hex) => {
+        return `${hex.slice(0, 34)}…(${hex.length}字元hex)…${hex.slice(-12)}`;
+      });
+    }
+
+    function normalizeErrorPiece(value) {
+      if (value === undefined || value === null) return "";
+      const raw = typeof value === "string" ? value : safeStringify(value);
+      const cleaned = compactLongHex(raw).replace(/\s+/g, " ").trim();
+      if (!cleaned || cleaned === "{}" || cleaned === "[]" || cleaned === "[object Object]") {
+        return "";
+      }
+      return cleaned;
+    }
+
+    function extractErrorCodes(err) {
+      if (!err || typeof err !== "object") return [];
+      const candidates = [
+        err.code,
+        err.error?.code,
+        err.info?.error?.code,
+        err.error?.data?.code,
+        err.info?.error?.data?.code,
+        err.error?.data?.originalError?.code,
+        err.info?.error?.data?.originalError?.code,
+        err.data?.originalError?.code,
+        err.data?.code,
+        err.cause?.code
+      ];
+      const codes = [];
+      const seen = new Set();
+      for (const c of candidates) {
+        if (c === undefined || c === null || c === "") continue;
+        const key = String(c);
+        if (!seen.has(key)) {
+          seen.add(key);
+          codes.push(c);
+        }
+      }
+      return codes;
     }
 
     function extractErrorCode(err) {
-      if (!err) return null;
-      return (
-        err.code ??
-        err.info?.error?.code ??
-        err.data?.originalError?.code ??
-        err.error?.code ??
-        null
-      );
+      const codes = extractErrorCodes(err);
+      return codes.length > 0 ? codes[0] : null;
     }
 
-    function extractRawMessage(err) {
-      if (!err) return "";
-      return (
-        err.shortMessage ||
-        err.reason ||
-        err.info?.error?.message ||
-        err.message ||
-        String(err)
-      );
+    function extractErrorDetails(err) {
+      if (err === undefined || err === null) return "";
+      if (typeof err !== "object") {
+        return normalizeErrorPiece(err);
+      }
+
+      const lines = [];
+      const seenText = new Set();
+
+      const addLine = (label, value) => {
+        const text = normalizeErrorPiece(value);
+        if (!text) return;
+        const normKey = text.toLowerCase();
+        if (seenText.has(normKey)) return;
+        seenText.add(normKey);
+        lines.push(label ? `${label}: ${text}` : text);
+      };
+
+      const codes = extractErrorCodes(err);
+      if (codes.length > 0) {
+        lines.push(`code: ${codes.map(String).join(" / ")}`);
+      }
+
+      const actions = [err.action, err.info?.payload?.method]
+        .filter((v) => typeof v === "string" && v.trim() !== "")
+        .map((v) => v.trim());
+      if (actions.length > 0) {
+        lines.push(`action: ${[...new Set(actions)].join(" / ")}`);
+      }
+
+      // 由最具體的底層錯誤開始挖取，並自動去重與略過 undefined/null
+      addLine("error.data", err.error?.data?.message ?? err.error?.data?.originalError?.message);
+      addLine("info.error.data", err.info?.error?.data?.message ?? err.info?.error?.data?.originalError?.message);
+      addLine("data.originalError", err.data?.originalError?.message);
+      addLine("data.message", err.data?.message);
+      addLine("error.message", typeof err.error === "string" ? err.error : err.error?.message);
+      addLine("info.error.message", typeof err.info?.error === "string" ? err.info.error : err.info?.error?.message);
+      addLine("error.reason", err.error?.reason ?? err.info?.error?.reason);
+      addLine("details", err.details ?? err.error?.details ?? err.info?.error?.details);
+      addLine("reason", err.reason);
+      addLine("cause", err.cause?.message);
+
+      if (err.error?.data !== undefined && err.error?.data !== null && !err.error?.data?.message) {
+        addLine("error.data", err.error.data);
+      }
+      if (err.info?.error?.data !== undefined && err.info?.error?.data !== null && !err.info?.error?.data?.message) {
+        addLine("info.error.data", err.info.error.data);
+      }
+      if (typeof err.data === "string" && err.data !== "0x") {
+        addLine("data", err.data);
+      }
+
+      addLine("shortMessage", err.shortMessage);
+      addLine("message", err.message);
+
+      if (lines.length === 0) {
+        addLine("", String(err));
+      }
+
+      return lines.join("\n");
     }
 
     function formatFriendlyError(err) {
-      const code = extractErrorCode(err);
-      const raw = extractRawMessage(err);
-      const rawLower = raw.toLowerCase();
+      const codes = extractErrorCodes(err);
+      const detail = extractErrorDetails(err);
+      const detailLower = detail.toLowerCase();
 
       if (
-        code === 4001 ||
-        code === "ACTION_REJECTED" ||
-        rawLower.includes("user rejected") ||
-        rawLower.includes("user denied")
+        codes.includes(4001) ||
+        codes.includes("4001") ||
+        codes.includes("ACTION_REJECTED") ||
+        detailLower.includes("user rejected") ||
+        detailLower.includes("user denied")
       ) {
         return {
           text: "你已取消簽名，沒有部署，可以重新按。",
@@ -1075,30 +1178,36 @@
       }
 
       if (
-        code === "INSUFFICIENT_FUNDS" ||
-        rawLower.includes("insufficient funds")
+        codes.includes("INSUFFICIENT_FUNDS") ||
+        detailLower.includes("insufficient funds")
       ) {
         return {
           text: "測試 ETH 不足，請先領水龍頭。",
-          detail: ""
+          detail
         };
       }
 
-      if (
-        code === "WRONG_NETWORK" ||
-        code === "NETWORK_ERROR" ||
-        rawLower.includes("network changed") ||
-        rawLower.includes("chain mismatch")
-      ) {
+      if (codes.includes("WRONG_NETWORK")) {
         return {
           text: "請切換到 Base Sepolia。",
           detail: ""
         };
       }
 
+      if (
+        codes.includes("NETWORK_ERROR") ||
+        detailLower.includes("network changed") ||
+        detailLower.includes("chain mismatch")
+      ) {
+        return {
+          text: "請切換到 Base Sepolia。",
+          detail
+        };
+      }
+
       return {
         text: "操作失敗，請檢查錢包狀態後再試一次。",
-        detail: truncateText(raw, 180)
+        detail
       };
     }
 
@@ -1431,7 +1540,11 @@
         const factory = new ethers.ContractFactory(CONTRACT_ABI, CONTRACT_BYTECODE, signer);
 
         setProgress(true, "等待錢包簽名…（請在 MetaMask 視窗中按確認）");
-        const contract = await factory.deploy();
+        const contract = await factory.deploy({
+          gasLimit: 700000n,
+          maxFeePerGas: ethers.parseUnits("0.05", "gwei"),
+          maxPriorityFeePerGas: ethers.parseUnits("0.001", "gwei")
+        });
 
         const deployTx = contract.deploymentTransaction();
         const txHash = deployTx ? deployTx.hash : "";
@@ -1455,6 +1568,7 @@
         renderUI();
         el.resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (err) {
+        console.error("[BugLock Deploy Error]", err);
         setProgress(false);
         const friendly = formatFriendlyError(err);
         showMessage("error", friendly.text, friendly.detail);
