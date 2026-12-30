@@ -1077,7 +1077,11 @@
 
     const PAGE_SIZE = 50;
     const EVENT_LOG_MAX_BLOCK_RANGE = 200; // Base Sepolia 公開 RPC eth_getLogs 單次上限（含頭尾共 200 區塊）
-    const EVENT_LOG_BATCH_SIZE = 8; // 歷史事件分段查詢每批平行段數
+    const EVENT_LOG_BATCH_SIZE = 3; // 歷史事件分段查詢每批平行段數（降低並行以避免觸發公開 RPC 限流）
+    const EVENT_LOG_BATCH_INTERVAL_MS = 350; // 歷史事件分段查詢每批完成後的等待間隔（毫秒）
+    const EVENT_LOG_RETRY_DELAYS_MS = [600, 1200, 2400]; // 單段 getLogs 失敗後的遞增重試等待間隔（毫秒，最多重試 3 次）
+    const EVENT_LOG_TARGET_EVENT_COUNT = 20; // 歷史事件往回掃描的目標收集筆數（達標即於該批完成後提早停止）
+    const EVENT_LOG_MAX_CHUNKS = 30; // 歷史事件往回掃描的最大段數上限（最多 30 段，共 6000 區塊）
 
     /* =====================================================================
        全域應用狀態
@@ -1194,6 +1198,11 @@
       const clean = String(text || "").replace(/\s+/g, " ").trim();
       if (clean.length <= maxLen) return clean;
       return clean.slice(0, maxLen) + "…";
+    }
+
+    // 非同步等待指定毫秒數
+    function delay(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
     }
 
     // 顯示頁面頂部訊息提示（支援純文字或安全組裝之 HTML，例如 BaseScan 連結）
@@ -2249,7 +2258,37 @@
         .join("");
     }
 
-    // 從合約部署區塊分段查詢歷史事件（每段最多 200 區塊，每批平行查詢 8 段）
+    // 單段歷史事件查詢（失敗時依 EVENT_LOG_RETRY_DELAYS_MS 遞增間隔自動重試，最多 3 次）
+    async function fetchEventLogsWithRetry({ fromBlock, toBlock }) {
+      let lastError = null;
+      const maxAttempts = EVENT_LOG_RETRY_DELAYS_MS.length + 1;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          return await state.readProvider.getLogs({
+            address: state.activeContractAddress,
+            fromBlock,
+            toBlock,
+          });
+        } catch (err) {
+          lastError = err;
+          if (attempt < EVENT_LOG_RETRY_DELAYS_MS.length) {
+            const waitMs = EVENT_LOG_RETRY_DELAYS_MS[attempt];
+            console.warn(
+              `歷史事件分段查詢失敗（區塊 ${fromBlock}-${toBlock}，第 ${attempt + 1} 次嘗試），${waitMs}ms 後重試：`,
+              err
+            );
+            await delay(waitMs);
+          }
+        }
+      }
+
+      throw lastError;
+    }
+
+    // 從最新區塊往回分段查詢歷史事件（newest first，每段含頭尾最多 200 區塊，不得早於 CONTRACT_DEPLOY_BLOCK；
+    // 預建最多 30 段共 6000 區塊，每批平行查詢 3 段、批間等待 350ms、單段失敗自動重試最多 3 次；
+    // 任一停止條件成立即停：該批完成後已收集 >= 20 筆事件、已掃達 30 段上限，或已掃到部署區塊）
     async function loadPastEvents() {
       if (!state.activeContractAddress || !state.readContract || !state.readProvider) {
         state.events = [];
@@ -2269,28 +2308,24 @@
         const ranges = [];
 
         for (
-          let fromBlock = startBlock;
-          fromBlock <= latestBlock;
-          fromBlock += EVENT_LOG_MAX_BLOCK_RANGE
+          let toBlock = latestBlock;
+          toBlock >= startBlock && ranges.length < EVENT_LOG_MAX_CHUNKS;
+          toBlock -= EVENT_LOG_MAX_BLOCK_RANGE
         ) {
-          const toBlock = Math.min(fromBlock + EVENT_LOG_MAX_BLOCK_RANGE - 1, latestBlock);
+          const fromBlock = Math.max(startBlock, toBlock - (EVENT_LOG_MAX_BLOCK_RANGE - 1));
           ranges.push({ fromBlock, toBlock });
         }
 
         const collected = [];
+        let attemptedChunkCount = 0;
         let failedChunkCount = 0;
         let firstChunkError = null;
 
         for (let i = 0; i < ranges.length; i += EVENT_LOG_BATCH_SIZE) {
           const batch = ranges.slice(i, i + EVENT_LOG_BATCH_SIZE);
+          attemptedChunkCount += batch.length;
           const batchResults = await Promise.allSettled(
-            batch.map(({ fromBlock, toBlock }) =>
-              state.readProvider.getLogs({
-                address: state.activeContractAddress,
-                fromBlock,
-                toBlock,
-              })
-            )
+            batch.map((range) => fetchEventLogsWithRetry(range))
           );
 
           for (const res of batchResults) {
@@ -2335,6 +2370,15 @@
               }
             }
           }
+
+          // 以批次為單位檢查目標事件筆數：收集達標即提早停止
+          if (collected.length >= EVENT_LOG_TARGET_EVENT_COUNT) {
+            break;
+          }
+
+          if (i + EVENT_LOG_BATCH_SIZE < ranges.length) {
+            await delay(EVENT_LOG_BATCH_INTERVAL_MS);
+          }
         }
 
         // 保留既有事件並與本次成功載入的事件合併去重，依區塊號與 logIndex 倒序排列
@@ -2357,13 +2401,15 @@
         if (failedChunkCount > 0) {
           const detailCodes = extractErrorCodes(firstChunkError);
           const underlyingDetail = extractUnderlyingErrorDetail(firstChunkError, detailCodes);
-          const errDetail = underlyingDetail || formatErrorMessage(firstChunkError);
-          const detailSuffix = errDetail ? `（底層錯誤：${errDetail}）` : "";
           const errMsg =
-            failedChunkCount === ranges.length && state.events.length === 0
-              ? `載入歷史事件失敗（${failedChunkCount}/${ranges.length} 段失敗）${detailSuffix}`
-              : `部分歷史事件載入失敗（${failedChunkCount}/${ranges.length} 段失敗），已顯示成功載入的部分${detailSuffix}`;
-          console.warn("部分歷史事件分段查詢失敗：", firstChunkError);
+            failedChunkCount === attemptedChunkCount && state.events.length === 0
+              ? `載入歷史事件失敗（${failedChunkCount}/${attemptedChunkCount} 段失敗），請稍後重新載入事件`
+              : `部分歷史事件載入失敗（${failedChunkCount}/${attemptedChunkCount} 段失敗），已顯示成功載入的部分`;
+          console.warn(
+            `歷史事件分段查詢失敗（${failedChunkCount}/${attemptedChunkCount} 段失敗）：`,
+            underlyingDetail || firstChunkError,
+            firstChunkError
+          );
           showToast("error", escapeHtml(errMsg), "past-events-error");
         } else if (
           el.toastBox.classList.contains("visible") &&
@@ -2374,7 +2420,7 @@
         }
       } catch (err) {
         console.warn("查詢歷史事件失敗：", err);
-        showError(err, "載入歷史事件失敗", "past-events-error");
+        showToast("error", "載入歷史事件失敗，請稍後重新載入事件", "past-events-error");
       } finally {
         state.isLoadingEvents = false;
         el.refreshEventsBtn.disabled = false;
