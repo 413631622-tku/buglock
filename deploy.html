@@ -1178,6 +1178,17 @@
       }
 
       if (
+        codes.includes(4100) ||
+        codes.includes("4100") ||
+        detailLower.includes("has not been authorized")
+      ) {
+        return {
+          text: "目前帳號尚未授權給此網站，請重新連接錢包並勾選帳號。",
+          detail
+        };
+      }
+
+      if (
         codes.includes("INSUFFICIENT_FUNDS") ||
         detailLower.includes("insufficient funds")
       ) {
@@ -1255,7 +1266,7 @@
         el.connectBtn.textContent = "連接中…";
       } else if (hasWallet) {
         el.connectBtn.disabled = false;
-        el.connectBtn.textContent = "重新整理錢包狀態";
+        el.connectBtn.textContent = "重新連接錢包";
       } else {
         el.connectBtn.disabled = false;
         el.connectBtn.textContent = "連接錢包";
@@ -1393,7 +1404,7 @@
     async function refreshWalletState() {
       if (!window.ethereum || !state.address) {
         renderUI();
-        return;
+        return false;
       }
 
       try {
@@ -1404,17 +1415,19 @@
           state.balanceWei = null;
           renderUI();
           showMessage("warn", "目前不在 Base Sepolia 測試網，請切換到 Base Sepolia。");
-          return;
+          return false;
         }
 
         const provider = new ethers.BrowserProvider(window.ethereum);
         const balanceWei = await provider.getBalance(state.address);
         state.balanceWei = balanceWei;
         renderUI();
+        return true;
       } catch (err) {
         const friendly = formatFriendlyError(err);
         showMessage("error", friendly.text, friendly.detail);
         renderUI();
+        return false;
       }
     }
 
@@ -1442,6 +1455,21 @@
       renderUI();
 
       try {
+        let permissionFallbackNotice = null;
+        try {
+          await window.ethereum.request({
+            method: "wallet_requestPermissions",
+            params: [{ eth_accounts: {} }]
+          });
+        } catch (permErr) {
+          console.warn("[BugLock wallet_requestPermissions fallback]", permErr);
+          const permDetail = extractErrorDetails(permErr);
+          permissionFallbackNotice = {
+            text: "錢包不支援或未完成重新授權，已改用一般連接方式；若部署時出現未授權，請重新連接並在 MetaMask 勾選帳號。",
+            detail: permDetail
+          };
+        }
+
         const accounts = await window.ethereum.request({
           method: "eth_requestAccounts"
         });
@@ -1449,16 +1477,28 @@
         if (!accounts || accounts.length === 0) {
           state.address = null;
           state.balanceWei = null;
-          showMessage("warn", "尚未選擇任何錢包帳號，請重新連接錢包。");
+          if (permissionFallbackNotice) {
+            showMessage(
+              "warn",
+              `${permissionFallbackNotice.text} 目前尚未取得任何錢包帳號，請重新連接錢包。`,
+              permissionFallbackNotice.detail
+            );
+          } else {
+            showMessage("warn", "尚未選擇任何錢包帳號，請重新連接錢包。");
+          }
           return;
         }
 
         state.address = ethers.getAddress(accounts[0]);
         await ensureBaseSepolia();
-        await refreshWalletState();
+        const refreshedOk = await refreshWalletState();
 
         if (isOnBaseSepolia()) {
-          clearMessage();
+          if (permissionFallbackNotice) {
+            showMessage("warn", permissionFallbackNotice.text, permissionFallbackNotice.detail);
+          } else if (refreshedOk) {
+            clearMessage();
+          }
         }
       } catch (err) {
         const friendly = formatFriendlyError(err);
@@ -1514,7 +1554,7 @@
       clearMessage();
       state.isDeploying = true;
       renderUI();
-      setProgress(true, "檢查網路與餘額中…");
+      setProgress(true, "檢查網路、帳號授權與餘額中…");
 
       try {
         const chainHex = await window.ethereum.request({ method: "eth_chainId" });
@@ -1526,17 +1566,36 @@
           throw err;
         }
 
+        const authorizedAccounts = await window.ethereum.request({
+          method: "eth_accounts"
+        });
+        const targetAddr = state.address.toLowerCase();
+        const isAuthorized = Array.isArray(authorizedAccounts) &&
+          authorizedAccounts.some(
+            (acc) => typeof acc === "string" && acc.toLowerCase() === targetAddr
+          );
+
+        if (!isAuthorized) {
+          setProgress(false);
+          showMessage(
+            "error",
+            "目前帳號尚未授權給此網站，請重新連接錢包並勾選帳號。"
+          );
+          return;
+        }
+
         const provider = new ethers.BrowserProvider(window.ethereum);
         const currentBalance = await provider.getBalance(state.address);
         state.balanceWei = currentBalance;
 
         if (currentBalance === 0n) {
+          setProgress(false);
           renderUI();
           showMessage("error", "測試 ETH 不足，請先領水龍頭。");
           return;
         }
 
-        const signer = await provider.getSigner();
+        const signer = await provider.getSigner(state.address);
         const factory = new ethers.ContractFactory(CONTRACT_ABI, CONTRACT_BYTECODE, signer);
 
         setProgress(true, "等待錢包簽名…（請在 MetaMask 視窗中按確認）");
@@ -1625,6 +1684,7 @@
       if (!window.ethereum || typeof window.ethereum.on !== "function") return;
 
       window.ethereum.on("accountsChanged", async (accounts) => {
+        if (state.isConnecting) return;
         if (!accounts || accounts.length === 0) {
           state.address = null;
           state.balanceWei = null;
@@ -1649,6 +1709,7 @@
       });
 
       window.ethereum.on("chainChanged", async (chainIdHex) => {
+        if (state.isConnecting) return;
         state.chainId = parseChainId(chainIdHex);
         state.balanceWei = null;
         renderUI();
