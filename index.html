@@ -169,6 +169,12 @@
       color: var(--info-text);
     }
 
+    .toast-box.type-warn {
+      border-color: var(--warn-border);
+      background-color: var(--warn-bg);
+      color: var(--warn-text);
+    }
+
     .toast-content {
       word-break: break-word;
       flex: 1;
@@ -1010,7 +1016,7 @@
     /* =====================================================================
        合約地址設定區（部署後填入，或透過網址參數 ?contract=0x... 覆寫）
        ===================================================================== */
-    const CONTRACT_ADDRESS = ""; // 部署後填入 0x...（42 字元）
+    const CONTRACT_ADDRESS = "0x4857631c6A264574C33503eec29Dd2c70FaeEdc1"; // Base Sepolia 已部署合約地址（可由 ?contract= 覆寫）
 
     /* =====================================================================
        網路與合約常數設定
@@ -1209,27 +1215,108 @@
     /* =====================================================================
        統一錯誤處理：將合約 Custom Error、錢包拒絕與 RPC 錯誤轉為中文
        ===================================================================== */
+    function extractErrorCodes(err) {
+      if (!err || typeof err !== "object") return [];
+      const candidates = [
+        err.code,
+        err.error?.code,
+        err.info?.error?.code,
+        err.error?.data?.code,
+        err.info?.error?.data?.code,
+        err.error?.data?.originalError?.code,
+        err.info?.error?.data?.originalError?.code,
+        err.data?.originalError?.code,
+        err.data?.code,
+        err.cause?.code,
+      ];
+      const codes = [];
+      const seen = new Set();
+      for (const c of candidates) {
+        if (c === undefined || c === null || c === "") continue;
+        const key = String(c);
+        if (!seen.has(key)) {
+          seen.add(key);
+          codes.push(c);
+        }
+      }
+      return codes;
+    }
+
+    function extractUnderlyingErrorDetail(err, codes) {
+      if (!err || typeof err !== "object") return String(err || "");
+      const parts = [];
+      if (codes && codes.length > 0) {
+        parts.push(`code: ${codes.map(String).join(" / ")}`);
+      }
+      const messages = [
+        err.info?.error?.message,
+        err.error?.message,
+        err.error?.data?.message,
+        err.error?.data?.originalError?.message,
+        err.info?.error?.data?.message,
+        err.info?.error?.data?.originalError?.message,
+        err.data?.originalError?.message,
+        err.shortMessage,
+        err.reason,
+        err.message,
+        err.cause?.message,
+      ];
+      const uniqueMsgs = [];
+      const seen = new Set();
+      for (const m of messages) {
+        if (typeof m !== "string") continue;
+        const cleaned = m.replace(/\s+/g, " ").trim();
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueMsgs.push(cleaned);
+        }
+      }
+      if (uniqueMsgs.length > 0) {
+        parts.push(truncateText(uniqueMsgs.join(" | "), 220));
+      }
+      return parts.join("；");
+    }
+
     function formatErrorMessage(err) {
       if (!err) return "發生未知錯誤，請稍後再試";
 
-      // 1. 使用者拒絕簽名或取消請求（EIP-1193 code 4001 / ethers ACTION_REJECTED）
-      const rawCode = err.code ?? err.info?.error?.code ?? err.error?.code;
+      const codes = extractErrorCodes(err);
       const combinedText = [
         err.shortMessage,
         err.reason,
         err.message,
         err.info?.error?.message,
         err.error?.message,
+        err.error?.data?.message,
+        err.info?.error?.data?.message,
+        err.data?.originalError?.message,
+        err.cause?.message,
       ]
         .filter(Boolean)
         .join(" | ");
 
+      // 1. 使用者拒絕簽名或取消請求（EIP-1193 code 4001 / ethers ACTION_REJECTED）
       if (
-        rawCode === 4001 ||
-        rawCode === "ACTION_REJECTED" ||
+        codes.includes(4001) ||
+        codes.includes("4001") ||
+        codes.includes("ACTION_REJECTED") ||
         /user rejected|user denied|rejected the request/i.test(combinedText)
       ) {
         return "你已取消簽名，交易未送出";
+      }
+
+      // 2. 帳號尚未授權給此網站（EIP-1193 code 4100，包含巢狀 error.code / info.error.code 等）
+      if (
+        codes.includes(4100) ||
+        codes.includes("4100") ||
+        /has not been authorized/i.test(combinedText)
+      ) {
+        const detail = extractUnderlyingErrorDetail(err, codes);
+        return detail
+          ? `帳號尚未授權給此網站，請重新連接錢包並勾選帳號（底層錯誤：${detail}）`
+          : "帳號尚未授權給此網站，請重新連接錢包並勾選帳號";
       }
 
       // 2. 嘗試從多種來源解析合約 Custom Error 名稱
@@ -1467,7 +1554,7 @@
       updateWalletAndRoleUI();
     }
 
-    // 建立可寫入的 Signer 與合約實例
+    // 建立可寫入的 Signer 與合約實例（明確綁定已連接地址）
     async function initSignerContract() {
       if (!window.ethereum || !state.account) {
         state.browserProvider = null;
@@ -1476,7 +1563,7 @@
         return;
       }
       state.browserProvider = new ethers.BrowserProvider(window.ethereum);
-      state.signer = await state.browserProvider.getSigner();
+      state.signer = await state.browserProvider.getSigner(state.account);
       if (state.activeContractAddress && state.chainId === BASE_SEPOLIA.chainId) {
         state.writeContract = new ethers.Contract(
           state.activeContractAddress,
@@ -1488,7 +1575,7 @@
       }
     }
 
-    // 連接錢包主流程
+    // 連接錢包主流程（先 wallet_requestPermissions 強制授權勾選帳號，失敗則 fallback 並警告）
     async function connectWallet() {
       if (typeof ethers === "undefined") {
         showToast("error", "ethers.js 尚未載入完成，請重新整理頁面。");
@@ -1504,11 +1591,27 @@
       el.connectWalletBtn.textContent = "連接中…";
 
       try {
+        let permissionFallbackWarning = "";
+        try {
+          await window.ethereum.request({
+            method: "wallet_requestPermissions",
+            params: [{ eth_accounts: {} }],
+          });
+        } catch (permErr) {
+          console.warn("wallet_requestPermissions 失敗，改用一般連接流程：", permErr);
+          permissionFallbackWarning =
+            "無法強制授權帳號，將以一般方式連接；若送交易失敗，請重新連接並勾選帳號";
+          showToast("warn", escapeHtml(permissionFallbackWarning));
+        }
+
         const accounts = await window.ethereum.request({
           method: "eth_requestAccounts",
         });
         if (!accounts || accounts.length === 0) {
-          showToast("error", "未取得錢包帳號，請確認 MetaMask 已解鎖並授權連線。");
+          const emptyMsg = permissionFallbackWarning
+            ? `${permissionFallbackWarning}。未取得錢包帳號，請確認 MetaMask 已解鎖並授權連線。`
+            : "未取得錢包帳號，請確認 MetaMask 已解鎖並授權連線。";
+          showToast(permissionFallbackWarning ? "warn" : "error", escapeHtml(emptyMsg));
           el.connectWalletBtn.textContent = prevText;
           return false;
         }
@@ -1520,7 +1623,15 @@
         renderKanbanBoard(); // 重新渲染以顯示或隱藏維護者推進按鈕
         updateSubmitButtonState();
 
-        if (!state.activeContractAddress) {
+        if (permissionFallbackWarning) {
+          const extraStatus = !state.activeContractAddress
+            ? `已連接錢包 <span class="mono">${escapeHtml(shortHex(state.account))}</span>，但合約地址尚未設定，暫時無法送出鏈上交易。`
+            : `已連接錢包 <span class="mono">${escapeHtml(shortHex(state.account))}</span>（角色：${state.isMaintainer ? "維護者" : "回報者"}）。`;
+          showToast(
+            "warn",
+            `${escapeHtml(permissionFallbackWarning)}（${extraStatus}）`
+          );
+        } else if (!state.activeContractAddress) {
           showToast(
             "info",
             `已連接錢包 <span class="mono">${escapeHtml(shortHex(state.account))}</span>，但合約地址尚未設定，暫時無法送出鏈上交易。`
@@ -1790,11 +1901,20 @@
         const onRightNetwork = await ensureBaseSepoliaNetwork();
         if (!onRightNetwork) return;
 
-        await initSignerContract();
-        if (!state.writeContract) {
-          showToast("error", "無法建立簽章合約實例，請確認錢包連線與網路狀態。");
+        if (!state.account) {
+          showToast("error", "尚未取得已連接的錢包地址，請重新連接錢包。");
           return;
         }
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner(state.account);
+        state.browserProvider = provider;
+        state.signer = signer;
+        state.writeContract = new ethers.Contract(
+          state.activeContractAddress,
+          CONTRACT_ABI,
+          signer
+        );
 
         const hashToSubmit = state.currentHash;
         el.submitReportBtn.textContent = "請在錢包簽名…";
@@ -2000,11 +2120,20 @@
         const onRightNetwork = await ensureBaseSepoliaNetwork();
         if (!onRightNetwork) return;
 
-        await initSignerContract();
-        if (!state.writeContract) {
-          showToast("error", "無法建立簽章合約實例，請重新連接錢包。");
+        if (!state.account) {
+          showToast("error", "尚未取得已連接的錢包地址，請重新連接錢包。");
           return;
         }
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const signer = await provider.getSigner(state.account);
+        state.browserProvider = provider;
+        state.signer = signer;
+        state.writeContract = new ethers.Contract(
+          state.activeContractAddress,
+          CONTRACT_ABI,
+          signer
+        );
 
         const tx = await state.writeContract.advanceStatus(reportHash, nextStatus);
         buttonEl.textContent = "等待鏈上確認…";
