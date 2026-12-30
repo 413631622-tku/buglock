@@ -1,0 +1,2389 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BugLock｜漏洞回報去重與狀態鎖定系統</title>
+  <style>
+    /* =====================================================================
+       全站設計變數：乾淨專業淺色安全稽核風格（無漸層、無外部字體依賴）
+       ===================================================================== */
+    :root {
+      --bg-page: #f4f6f8;
+      --bg-card: #ffffff;
+      --bg-subtle: #f8fafc;
+      --bg-input: #ffffff;
+      --border: #d8dee6;
+      --border-strong: #b8c2ce;
+
+      --text-primary: #111827;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+
+      --btn-primary-bg: #0f172a;
+      --btn-primary-hover: #1e293b;
+      --btn-primary-text: #ffffff;
+
+      --btn-secondary-bg: #ffffff;
+      --btn-secondary-hover: #f1f5f9;
+      --btn-secondary-text: #1e293b;
+
+      --open-text: #1d4ed8;
+      --open-bg: #eff6ff;
+      --open-border: #bfdbfe;
+
+      --triaged-text: #b45309;
+      --triaged-bg: #fffbeb;
+      --triaged-border: #fde68a;
+
+      --fixed-text: #047857;
+      --fixed-bg: #ecfdf5;
+      --fixed-border: #a7f3d0;
+
+      --danger-text: #b91c1c;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+
+      --warn-text: #92400e;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+
+      --info-text: #1e40af;
+      --info-bg: #eff6ff;
+      --info-border: #93c5fd;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC",
+        "Microsoft JhengHei", "Noto Sans TC", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+        "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--open-text);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 16px 56px;
+    }
+
+    /* =====================================================================
+       頂部提示橫幅與全域訊息區
+       ===================================================================== */
+    .banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      margin-bottom: 16px;
+      border: 1px solid var(--warn-border);
+      background-color: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 0.92rem;
+    }
+
+    .banner.visible {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .banner.banner-danger {
+      border-color: var(--danger-border);
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    .banner-title {
+      font-weight: 700;
+      margin-right: 6px;
+    }
+
+    .banner code {
+      font-family: var(--font-mono);
+      background: rgba(15, 23, 42, 0.08);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.86em;
+    }
+
+    /* 全域操作回饋訊息區 */
+    .toast-box {
+      display: none;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      background-color: var(--bg-card);
+      font-size: 0.92rem;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .toast-box.visible {
+      display: flex;
+    }
+
+    .toast-box.type-error {
+      border-color: var(--danger-border);
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    .toast-box.type-success {
+      border-color: var(--fixed-border);
+      background-color: var(--fixed-bg);
+      color: var(--fixed-text);
+    }
+
+    .toast-box.type-info {
+      border-color: var(--info-border);
+      background-color: var(--info-bg);
+      color: var(--info-text);
+    }
+
+    .toast-content {
+      word-break: break-word;
+      flex: 1;
+    }
+
+    .toast-close {
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-size: 1.15rem;
+      line-height: 1;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+      opacity: 0.75;
+    }
+
+    .toast-close:hover {
+      opacity: 1;
+      background: rgba(15, 23, 42, 0.08);
+    }
+
+    /* =====================================================================
+       按鈕與徽章元件
+       ===================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:disabled {
+      opacity: 0.52;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--btn-primary-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--btn-secondary-bg);
+      color: var(--btn-secondary-text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--btn-secondary-hover);
+    }
+
+    .btn-triage {
+      background-color: var(--triaged-bg);
+      color: var(--triaged-text);
+      border-color: var(--triaged-border);
+      width: 100%;
+    }
+
+    .btn-triage:hover:not(:disabled) {
+      background-color: #fef3c7;
+    }
+
+    .btn-fix {
+      background-color: var(--fixed-bg);
+      color: var(--fixed-text);
+      border-color: var(--fixed-border);
+      width: 100%;
+    }
+
+    .btn-fix:hover:not(:disabled) {
+      background-color: #d1fae5;
+    }
+
+    .btn-sm {
+      min-height: 34px;
+      padding: 5px 12px;
+      font-size: 0.84rem;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background-color: var(--bg-subtle);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .badge-maintainer {
+      background-color: var(--fixed-bg);
+      color: var(--fixed-text);
+      border-color: var(--fixed-border);
+    }
+
+    .badge-reporter {
+      background-color: var(--open-bg);
+      color: var(--open-text);
+      border-color: var(--open-border);
+    }
+
+    .badge-disconnected {
+      background-color: #f1f5f9;
+      color: #475569;
+      border-color: #cbd5e1;
+    }
+
+    /* =====================================================================
+       區塊一：頂部列
+       ===================================================================== */
+    .topbar {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .topbar-main {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.28rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: 0.83rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    .wallet-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 6px 12px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+    }
+
+    .stat-pill strong {
+      font-size: 1.08rem;
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+    }
+
+    .stat-pill.stat-fixed strong {
+      color: var(--fixed-text);
+    }
+
+    /* =====================================================================
+       通用區塊卡片
+       ===================================================================== */
+    .panel {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .panel-desc {
+      margin: 2px 0 0;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    /* =====================================================================
+       區塊二：漏洞回報登記區
+       ===================================================================== */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .field input {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-input);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.94rem;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .field input:focus {
+      outline: none;
+      border-color: var(--btn-primary-bg);
+      box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .hash-preview-box {
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .hash-preview-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    .hash-label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .hash-value {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      color: var(--text-primary);
+      word-break: break-all;
+      overflow-wrap: anywhere;
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .hash-value.empty {
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+    }
+
+    .precheck-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background-color: var(--bg-subtle);
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+    }
+
+    .precheck-bar.status-ok {
+      border-color: var(--fixed-border);
+      background-color: var(--fixed-bg);
+      color: var(--fixed-text);
+    }
+
+    .precheck-bar.status-dup {
+      border-color: var(--danger-border);
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    .precheck-bar.status-warn {
+      border-color: var(--triaged-border);
+      background-color: var(--triaged-bg);
+      color: var(--triaged-text);
+    }
+
+    .form-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* =====================================================================
+       區塊三：三欄看板
+       ===================================================================== */
+    .kanban-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+
+    .kanban-col {
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      min-height: 220px;
+    }
+
+    .kanban-col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 2px solid var(--border);
+    }
+
+    .kanban-col.col-open .kanban-col-header {
+      border-bottom-color: var(--open-text);
+    }
+
+    .kanban-col.col-triaged .kanban-col-header {
+      border-bottom-color: var(--triaged-text);
+    }
+
+    .kanban-col.col-fixed .kanban-col-header {
+      border-bottom-color: var(--fixed-text);
+    }
+
+    .kanban-col-title {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .col-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 26px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+    }
+
+    .card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .report-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-hash {
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .progress-dots {
+      font-size: 0.86rem;
+      letter-spacing: 2px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .progress-dots.status-1 {
+      color: var(--open-text);
+    }
+
+    .progress-dots.status-2 {
+      color: var(--triaged-text);
+    }
+
+    .progress-dots.status-3 {
+      color: var(--fixed-text);
+    }
+
+    .card-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .card-meta-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-meta-label {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .card-footer {
+      padding-top: 6px;
+      border-top: 1px solid #edf2f7;
+    }
+
+    .locked-tag {
+      display: block;
+      text-align: center;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      background-color: var(--fixed-bg);
+      border: 1px solid var(--fixed-border);
+      color: var(--fixed-text);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 12px;
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-card);
+    }
+
+    /* =====================================================================
+       區塊四：事件牆
+       ===================================================================== */
+    .event-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+
+    .event-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-subtle);
+      font-size: 0.88rem;
+      flex-wrap: wrap;
+    }
+
+    .event-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .event-tag {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+    }
+
+    .event-tag.tag-submit {
+      background-color: var(--open-bg);
+      color: var(--open-text);
+      border-color: var(--open-border);
+    }
+
+    .event-tag.tag-update {
+      background-color: var(--triaged-bg);
+      color: var(--triaged-text);
+      border-color: var(--triaged-border);
+    }
+
+    .event-detail {
+      color: var(--text-secondary);
+    }
+
+    .event-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-left: auto;
+    }
+
+    .live-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: #94a3b8;
+      display: inline-block;
+    }
+
+    .live-dot.active {
+      background-color: var(--fixed-text);
+    }
+
+    /* =====================================================================
+       響應式調整（平板 / 手機）
+       ===================================================================== */
+    @media (max-width: 900px) {
+      .kanban-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .container {
+        padding: 14px 12px 44px;
+      }
+
+      .topbar, .panel {
+        padding: 16px;
+      }
+
+      .brand-title {
+        font-size: 1.12rem;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .form-actions .btn,
+      .wallet-group .btn {
+        width: 100%;
+        min-height: 44px;
+      }
+
+      .wallet-group {
+        width: 100%;
+      }
+
+      .event-right {
+        margin-left: 0;
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 合約地址未設定 / 不合法提示橫幅 -->
+    <div id="configBanner" class="banner" role="alert">
+      <div>
+        <span class="banner-title">合約地址尚未設定</span>
+        <span id="configBannerText">
+          請在部署合約後，將 42 字元地址填入本頁 <code>CONTRACT_ADDRESS</code>，或於網址加上 <code>?contract=0x...</code> 參數。目前仍可測試雜湊計算與 Demo 範例。
+        </span>
+      </div>
+    </div>
+
+    <!-- 錯誤網路提示橫幅 -->
+    <div id="networkBanner" class="banner banner-danger" role="alert">
+      <div>
+        <span class="banner-title">目前網路非 Base Sepolia</span>
+        <span>請切換錢包網路至 Base Sepolia（Chain ID: 84532）以執行鏈上提交或狀態推進。</span>
+      </div>
+      <button id="switchNetworkBtn" type="button" class="btn btn-secondary btn-sm">切換至 Base Sepolia</button>
+    </div>
+
+    <!-- 全域訊息與錯誤提示區 -->
+    <div id="toastBox" class="toast-box" role="status" aria-live="polite">
+      <div id="toastContent" class="toast-content"></div>
+      <button id="toastCloseBtn" type="button" class="toast-close" aria-label="關閉訊息">&times;</button>
+    </div>
+
+    <!-- ===================================================================
+         區塊一：頂部列
+         =================================================================== -->
+    <header class="topbar">
+      <div class="topbar-main">
+        <div class="brand-group">
+          <h1 class="brand-title">BugLock｜漏洞回報去重與狀態鎖定系統</h1>
+          <div class="brand-sub">
+            <span>網路：Base Sepolia (84532)</span>
+            <span id="contractAddressMeta">合約：未設定</span>
+          </div>
+        </div>
+
+        <div class="wallet-group">
+          <span id="roleBadge" class="badge badge-disconnected">未連接</span>
+          <button id="connectWalletBtn" type="button" class="btn btn-primary">連接錢包</button>
+        </div>
+      </div>
+
+      <div class="topbar-stats">
+        <div class="stat-pill">
+          <span>已登記</span>
+          <strong id="statReportCount">-</strong>
+        </div>
+        <div class="stat-pill stat-fixed">
+          <span>已修補</span>
+          <strong id="statFixedCount">-</strong>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===================================================================
+         區塊二：登記區
+         =================================================================== -->
+    <section class="panel" aria-labelledby="registerHeading">
+      <div class="panel-header">
+        <div>
+          <h2 id="registerHeading" class="panel-title">漏洞報告登記（僅上鏈雜湊）</h2>
+          <p class="panel-desc">四欄位會先去除前後空白並轉小寫，以換行符號連接後計算 keccak256 雜湊；鏈上不儲存漏洞細節。</p>
+        </div>
+        <button id="fillDemoBtn" type="button" class="btn btn-secondary btn-sm">填入 Demo 範例</button>
+      </div>
+
+      <form id="registerForm" novalidate>
+        <div class="form-grid">
+          <div class="field">
+            <label for="inputProduct">產品（Product）</label>
+            <input id="inputProduct" type="text" placeholder="例如：demo-app" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="inputVersion">版本（Version）</label>
+            <input id="inputVersion" type="text" placeholder="例如：1.0.0" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="inputVulnType">漏洞類型（Vulnerability Type）</label>
+            <input id="inputVulnType" type="text" placeholder="例如：xss" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="inputPath">路徑（Path）</label>
+            <input id="inputPath" type="text" placeholder="例如：/search" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="hash-preview-box">
+          <div class="hash-preview-top">
+            <span class="hash-label">報告雜湊（keccak256）</span>
+            <button id="copyHashBtn" type="button" class="btn btn-secondary btn-sm" disabled>複製雜湊</button>
+          </div>
+          <p id="computedHashText" class="hash-value empty">請輸入上方欄位以即時計算雜湊</p>
+        </div>
+
+        <div id="precheckBar" class="precheck-bar">
+          <span id="precheckStatusText">請輸入完整四個欄位以進行鏈上重複預檢</span>
+        </div>
+
+        <div class="form-actions">
+          <button id="submitReportBtn" type="submit" class="btn btn-primary" disabled>提交報告上鏈</button>
+          <button id="clearFormBtn" type="button" class="btn btn-secondary">清空欄位</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ===================================================================
+         區塊三：三欄看板
+         =================================================================== -->
+    <section class="panel" aria-labelledby="kanbanHeading">
+      <div class="panel-header">
+        <div>
+          <h2 id="kanbanHeading" class="panel-title">漏洞狀態看板</h2>
+          <p class="panel-desc">狀態僅能單向推進（Open → Triaged → Fixed），進入 Fixed 後終態鎖定，無法修改。</p>
+        </div>
+        <button id="refreshBoardBtn" type="button" class="btn btn-secondary btn-sm">重新整理看板</button>
+      </div>
+
+      <div class="kanban-grid">
+        <!-- Open 欄 -->
+        <div class="kanban-col col-open">
+          <div class="kanban-col-header">
+            <h3 class="kanban-col-title">Open（待確認）</h3>
+            <span id="countOpen" class="col-count">0</span>
+          </div>
+          <div id="listOpen" class="card-list">
+            <div class="empty-state">目前沒有報告</div>
+          </div>
+        </div>
+
+        <!-- Triaged 欄 -->
+        <div class="kanban-col col-triaged">
+          <div class="kanban-col-header">
+            <h3 class="kanban-col-title">Triaged（已確認）</h3>
+            <span id="countTriaged" class="col-count">0</span>
+          </div>
+          <div id="listTriaged" class="card-list">
+            <div class="empty-state">目前沒有報告</div>
+          </div>
+        </div>
+
+        <!-- Fixed 欄 -->
+        <div class="kanban-col col-fixed">
+          <div class="kanban-col-header">
+            <h3 class="kanban-col-title">Fixed（已修補・鎖定）</h3>
+            <span id="countFixed" class="col-count">0</span>
+          </div>
+          <div id="listFixed" class="card-list">
+            <div class="empty-state">目前沒有報告</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         區塊四：事件牆
+         =================================================================== -->
+    <section class="panel" aria-labelledby="eventsHeading">
+      <div class="panel-header">
+        <div>
+          <h2 id="eventsHeading" class="panel-title">鏈上事件牆</h2>
+          <p class="panel-desc">即時追蹤 ReportSubmitted 與 StatusUpdated 事件（依區塊時間倒序排列）。</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span class="live-indicator">
+            <span id="liveDot" class="live-dot"></span>
+            <span id="liveLabel">尚未連線事件監聽</span>
+          </span>
+          <button id="refreshEventsBtn" type="button" class="btn btn-secondary btn-sm">重新載入事件</button>
+        </div>
+      </div>
+
+      <div id="eventList" class="event-list">
+        <div class="empty-state">尚無鏈上事件紀錄</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ethers.js v6 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+  <script>
+    "use strict";
+
+    /* =====================================================================
+       合約地址設定區（部署後填入，或透過網址參數 ?contract=0x... 覆寫）
+       ===================================================================== */
+    const CONTRACT_ADDRESS = ""; // 部署後填入 0x...（42 字元）
+
+    /* =====================================================================
+       網路與合約常數設定
+       ===================================================================== */
+    const BASE_SEPOLIA = {
+      chainId: 84532,
+      chainIdHex: "0x14a34",
+      chainName: "Base Sepolia",
+      rpcUrl: "https://sepolia.base.org",
+      explorerUrl: "https://sepolia.basescan.org",
+      nativeCurrency: {
+        name: "Ether",
+        symbol: "ETH",
+        decimals: 18,
+      },
+    };
+
+    // Human-readable ABI，與 BugReportRegistry.sol 完全一致
+    const CONTRACT_ABI = [
+      "function maintainer() view returns (address)",
+      "function reportCount() view returns (uint256)",
+      "function fixedCount() view returns (uint256)",
+      "function submitReport(bytes32 reportHash)",
+      "function advanceStatus(bytes32 reportHash, uint8 nextStatus)",
+      "function getReport(bytes32 reportHash) view returns (tuple(address reporter, uint8 status, uint64 createdAt, uint64 updatedAt))",
+      "function getReportHashes(uint256 offset, uint256 limit) view returns (bytes32[])",
+      "event ReportSubmitted(bytes32 indexed reportHash, address indexed reporter, uint256 reportCount)",
+      "event StatusUpdated(bytes32 indexed reportHash, uint8 prevStatus, uint8 newStatus, uint256 fixedCount)",
+      "error NotMaintainer()",
+      "error InvalidHash()",
+      "error DuplicateReport(bytes32 reportHash)",
+      "error ReportNotFound(bytes32 reportHash)",
+      "error InvalidTransition(uint8 current, uint8 next)",
+    ];
+
+    // Demo 範例：正規化字串為 "demo-app\n1.0.0\nxss\n/search"
+    // 預期 keccak256 雜湊值：0xacd114a09e6746f48d6bc31ba8aff46d753c3bb63e8434eab1cc51c91929405a
+    const DEMO_REPORT = {
+      product: "demo-app",
+      version: "1.0.0",
+      vulnType: "xss",
+      path: "/search",
+    };
+
+    const STATUS_NAMES = {
+      0: "None",
+      1: "Open",
+      2: "Triaged",
+      3: "Fixed",
+    };
+
+    const STATUS_PROGRESS = {
+      1: "●○○",
+      2: "●●○",
+      3: "●●●",
+    };
+
+    const PAGE_SIZE = 50;
+    const EVENT_LOOKBACK_STEPS = [50000, 10000, 2000];
+
+    /* =====================================================================
+       全域應用狀態
+       ===================================================================== */
+    const state = {
+      activeContractAddress: "",
+      contractAddressInvalidParam: false,
+      readProvider: null,
+      readContract: null,
+      browserProvider: null,
+      signer: null,
+      writeContract: null,
+      account: null,
+      maintainerAddress: null,
+      isMaintainer: false,
+      chainId: null,
+      currentHash: "",
+      isFormComplete: false,
+      precheckDuplicate: false,
+      precheckChecked: false,
+      precheckRequestId: 0,
+      precheckTimer: null,
+      isSubmitting: false,
+      isLoadingBoard: false,
+      isLoadingEvents: false,
+      reports: [],
+      events: [],
+      eventKeys: new Set(),
+      contractInterface: null,
+    };
+
+    /* =====================================================================
+       DOM 元素參照
+       ===================================================================== */
+    const el = {
+      configBanner: document.getElementById("configBanner"),
+      configBannerText: document.getElementById("configBannerText"),
+      networkBanner: document.getElementById("networkBanner"),
+      switchNetworkBtn: document.getElementById("switchNetworkBtn"),
+      toastBox: document.getElementById("toastBox"),
+      toastContent: document.getElementById("toastContent"),
+      toastCloseBtn: document.getElementById("toastCloseBtn"),
+
+      contractAddressMeta: document.getElementById("contractAddressMeta"),
+      roleBadge: document.getElementById("roleBadge"),
+      connectWalletBtn: document.getElementById("connectWalletBtn"),
+      statReportCount: document.getElementById("statReportCount"),
+      statFixedCount: document.getElementById("statFixedCount"),
+
+      registerForm: document.getElementById("registerForm"),
+      fillDemoBtn: document.getElementById("fillDemoBtn"),
+      inputProduct: document.getElementById("inputProduct"),
+      inputVersion: document.getElementById("inputVersion"),
+      inputVulnType: document.getElementById("inputVulnType"),
+      inputPath: document.getElementById("inputPath"),
+      copyHashBtn: document.getElementById("copyHashBtn"),
+      computedHashText: document.getElementById("computedHashText"),
+      precheckBar: document.getElementById("precheckBar"),
+      precheckStatusText: document.getElementById("precheckStatusText"),
+      submitReportBtn: document.getElementById("submitReportBtn"),
+      clearFormBtn: document.getElementById("clearFormBtn"),
+
+      refreshBoardBtn: document.getElementById("refreshBoardBtn"),
+      countOpen: document.getElementById("countOpen"),
+      countTriaged: document.getElementById("countTriaged"),
+      countFixed: document.getElementById("countFixed"),
+      listOpen: document.getElementById("listOpen"),
+      listTriaged: document.getElementById("listTriaged"),
+      listFixed: document.getElementById("listFixed"),
+
+      liveDot: document.getElementById("liveDot"),
+      liveLabel: document.getElementById("liveLabel"),
+      refreshEventsBtn: document.getElementById("refreshEventsBtn"),
+      eventList: document.getElementById("eventList"),
+    };
+
+    /* =====================================================================
+       工具函式
+       ===================================================================== */
+
+    // HTML 轉義，避免插入不安全字元
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // 將地址或 bytes32 雜湊縮短為 0x1234…abcd 形式
+    function shortHex(hex) {
+      if (!hex || typeof hex !== "string" || hex.length < 12) return hex || "";
+      return hex.slice(0, 6) + "…" + hex.slice(-4);
+    }
+
+    // 秒級 Unix 時間戳轉本地日期時間字串
+    function formatTimestamp(ts) {
+      const sec = Number(ts);
+      if (!sec || Number.isNaN(sec)) return "-";
+      return new Date(sec * 1000).toLocaleString("zh-TW", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+    }
+
+    // 截斷過長的原始錯誤訊息
+    function truncateText(text, maxLen = 140) {
+      const clean = String(text || "").replace(/\s+/g, " ").trim();
+      if (clean.length <= maxLen) return clean;
+      return clean.slice(0, maxLen) + "…";
+    }
+
+    // 顯示頁面頂部訊息提示（支援純文字或安全組裝之 HTML，例如 BaseScan 連結）
+    function showToast(type, messageHtml) {
+      el.toastBox.className = "toast-box visible type-" + type;
+      el.toastContent.innerHTML = messageHtml;
+    }
+
+    function hideToast() {
+      el.toastBox.className = "toast-box";
+      el.toastContent.innerHTML = "";
+    }
+
+    // 產生 BaseScan 交易連結 HTML
+    function buildTxLinkHtml(txHash) {
+      const safeHash = escapeHtml(txHash);
+      const url = `${BASE_SEPOLIA.explorerUrl}/tx/${encodeURIComponent(txHash)}`;
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="mono">在 BaseScan 查看交易（${escapeHtml(shortHex(safeHash))}）↗</a>`;
+    }
+
+    /* =====================================================================
+       統一錯誤處理：將合約 Custom Error、錢包拒絕與 RPC 錯誤轉為中文
+       ===================================================================== */
+    function formatErrorMessage(err) {
+      if (!err) return "發生未知錯誤，請稍後再試";
+
+      // 1. 使用者拒絕簽名或取消請求（EIP-1193 code 4001 / ethers ACTION_REJECTED）
+      const rawCode = err.code ?? err.info?.error?.code ?? err.error?.code;
+      const combinedText = [
+        err.shortMessage,
+        err.reason,
+        err.message,
+        err.info?.error?.message,
+        err.error?.message,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      if (
+        rawCode === 4001 ||
+        rawCode === "ACTION_REJECTED" ||
+        /user rejected|user denied|rejected the request/i.test(combinedText)
+      ) {
+        return "你已取消簽名，交易未送出";
+      }
+
+      // 2. 嘗試從多種來源解析合約 Custom Error 名稱
+      let detectedErrorName = err.revert?.name || err.errorName || "";
+
+      if (!detectedErrorName && state.contractInterface) {
+        const candidateData = [
+          err.data,
+          err.error?.data,
+          err.info?.error?.data,
+          err.info?.error?.data?.data,
+        ];
+        for (const d of candidateData) {
+          if (typeof d === "string" && d.startsWith("0x") && d.length >= 10) {
+            try {
+              const parsed = state.contractInterface.parseError(d);
+              if (parsed && parsed.name) {
+                detectedErrorName = parsed.name;
+                break;
+              }
+            } catch (_) {
+              // 非此合約的錯誤資料，繼續嘗試下一個來源
+            }
+          }
+        }
+      }
+
+      // 3. 若未解析出名稱，再以關鍵字檢查訊息內容
+      const knownErrors = [
+        { key: "DuplicateReport", msg: "已有人回報這份報告，合約已擋下重複登記" },
+        { key: "NotMaintainer", msg: "只有維護者能推進狀態" },
+        { key: "InvalidTransition", msg: "狀態不可跳級或回退" },
+        { key: "ReportNotFound", msg: "找不到這份報告" },
+        { key: "InvalidHash", msg: "雜湊不合法" },
+      ];
+
+      for (const item of knownErrors) {
+        if (detectedErrorName === item.key || combinedText.includes(item.key)) {
+          return item.msg;
+        }
+      }
+
+      // 4. 常見餘額或網路提示
+      if (/insufficient funds/i.test(combinedText)) {
+        return "錢包 ETH 餘額不足，無法支付手續費（" + truncateText(combinedText, 90) + "）";
+      }
+
+      // 5. 其他未預期錯誤：顯示簡短中文 + 截斷之原始訊息
+      const fallbackRaw = err.shortMessage || err.reason || err.message || String(err);
+      return "操作失敗：" + truncateText(fallbackRaw, 140);
+    }
+
+    function showError(err, prefix = "") {
+      const zh = formatErrorMessage(err);
+      const text = prefix ? `${prefix}：${zh}` : zh;
+      showToast("error", escapeHtml(text));
+    }
+
+    /* =====================================================================
+       合約地址解析與初始化（優先採用網址 ?contract= 參數）
+       ===================================================================== */
+    function resolveContractAddress() {
+      const params = new URLSearchParams(window.location.search);
+      const urlParam = (params.get("contract") || "").trim();
+      const configured = (CONTRACT_ADDRESS || "").trim();
+
+      if (urlParam) {
+        if (typeof ethers !== "undefined" && ethers.isAddress(urlParam)) {
+          state.activeContractAddress = ethers.getAddress(urlParam);
+          state.contractAddressInvalidParam = false;
+          return;
+        }
+        state.activeContractAddress = "";
+        state.contractAddressInvalidParam = true;
+        return;
+      }
+
+      if (configured && typeof ethers !== "undefined" && ethers.isAddress(configured)) {
+        state.activeContractAddress = ethers.getAddress(configured);
+        state.contractAddressInvalidParam = false;
+        return;
+      }
+
+      state.activeContractAddress = "";
+      state.contractAddressInvalidParam = false;
+    }
+
+    function updateContractConfigUI() {
+      if (state.activeContractAddress) {
+        el.configBanner.classList.remove("visible");
+        const explorerAddrUrl = `${BASE_SEPOLIA.explorerUrl}/address/${state.activeContractAddress}`;
+        el.contractAddressMeta.innerHTML =
+          `合約：<a href="${explorerAddrUrl}" target="_blank" rel="noopener noreferrer" class="mono" title="${escapeHtml(state.activeContractAddress)}">${escapeHtml(shortHex(state.activeContractAddress))} ↗</a>`;
+      } else {
+        el.configBanner.classList.add("visible");
+        el.contractAddressMeta.textContent = "合約：尚未設定";
+        if (state.contractAddressInvalidParam) {
+          el.configBannerText.innerHTML =
+            "網址參數 <code>?contract=</code> 並非合法的以太坊地址。請填入正確的 42 字元 <code>0x...</code> 地址，或修改 <code>CONTRACT_ADDRESS</code>。目前仍可測試雜湊計算與 Demo 範例。";
+        } else {
+          el.configBannerText.innerHTML =
+            "請在部署合約後，將 42 字元地址填入本頁 <code>CONTRACT_ADDRESS</code>，或於網址加上 <code>?contract=0x...</code> 參數。目前仍可測試雜湊計算與 Demo 範例。";
+        }
+      }
+    }
+
+    // 建立唯讀 Provider 與合約實例（未連接錢包也能瀏覽看板、統計與預檢）
+    function initReadOnlyContract() {
+      if (typeof ethers === "undefined") {
+        showToast("error", "無法載入 ethers.js CDN，請檢查網路連線後重新整理頁面。");
+        return;
+      }
+
+      state.contractInterface = new ethers.Interface(CONTRACT_ABI);
+
+      if (!state.activeContractAddress) {
+        state.readProvider = null;
+        state.readContract = null;
+        setLiveIndicator(false, "合約未設定");
+        return;
+      }
+
+      try {
+        // 先移除舊監聽器避免重複觸發
+        detachEventListeners();
+        state.readProvider = new ethers.JsonRpcProvider(BASE_SEPOLIA.rpcUrl, BASE_SEPOLIA.chainId);
+        state.readContract = new ethers.Contract(
+          state.activeContractAddress,
+          CONTRACT_ABI,
+          state.readProvider
+        );
+      } catch (err) {
+        showError(err, "初始化唯讀連線失敗");
+      }
+    }
+
+    /* =====================================================================
+       錢包連接、網路切換與角色判斷
+       ===================================================================== */
+    function updateWalletAndRoleUI() {
+      if (!state.account) {
+        el.connectWalletBtn.textContent = "連接錢包";
+        el.connectWalletBtn.title = "連接 MetaMask 錢包";
+        el.roleBadge.textContent = "未連接";
+        el.roleBadge.className = "badge badge-disconnected";
+        el.networkBanner.classList.remove("visible");
+        return;
+      }
+
+      el.connectWalletBtn.textContent = shortHex(state.account);
+      el.connectWalletBtn.title = `已連接：${state.account}`;
+
+      const wrongNet = state.chainId !== null && state.chainId !== BASE_SEPOLIA.chainId;
+      if (wrongNet) {
+        el.networkBanner.classList.add("visible");
+      } else {
+        el.networkBanner.classList.remove("visible");
+      }
+
+      if (!state.activeContractAddress) {
+        el.roleBadge.textContent = "回報者";
+        el.roleBadge.className = "badge badge-reporter";
+      } else if (state.isMaintainer) {
+        el.roleBadge.textContent = "維護者";
+        el.roleBadge.className = "badge badge-maintainer";
+      } else {
+        el.roleBadge.textContent = "回報者";
+        el.roleBadge.className = "badge badge-reporter";
+      }
+    }
+
+    // 檢查並切換至 Base Sepolia（若尚未新增則自動 wallet_addEthereumChain）
+    async function ensureBaseSepoliaNetwork() {
+      if (!window.ethereum) {
+        showToast("error", "偵測不到錢包擴充功能，請先安裝 MetaMask 後再試。");
+        return false;
+      }
+
+      const currentHex = await window.ethereum.request({ method: "eth_chainId" });
+      const currentId = parseInt(currentHex, 16);
+      state.chainId = currentId;
+
+      if (currentId === BASE_SEPOLIA.chainId) {
+        el.networkBanner.classList.remove("visible");
+        return true;
+      }
+
+      try {
+        await window.ethereum.request({
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: BASE_SEPOLIA.chainIdHex }],
+        });
+        state.chainId = BASE_SEPOLIA.chainId;
+        el.networkBanner.classList.remove("visible");
+        return true;
+      } catch (switchErr) {
+        const errCode = switchErr?.code ?? switchErr?.data?.originalError?.code;
+        if (errCode === 4902) {
+          await window.ethereum.request({
+            method: "wallet_addEthereumChain",
+            params: [
+              {
+                chainId: BASE_SEPOLIA.chainIdHex,
+                chainName: BASE_SEPOLIA.chainName,
+                nativeCurrency: BASE_SEPOLIA.nativeCurrency,
+                rpcUrls: [BASE_SEPOLIA.rpcUrl],
+                blockExplorerUrls: [BASE_SEPOLIA.explorerUrl],
+              },
+            ],
+          });
+          state.chainId = BASE_SEPOLIA.chainId;
+          el.networkBanner.classList.remove("visible");
+          return true;
+        }
+        throw switchErr;
+      }
+    }
+
+    // 讀取合約 maintainer() 以確認目前帳號是否為維護者
+    async function syncMaintainerRole() {
+      state.isMaintainer = false;
+      if (!state.account || !state.activeContractAddress || !state.readContract) {
+        updateWalletAndRoleUI();
+        return;
+      }
+      try {
+        const maintainerAddr = await state.readContract.maintainer();
+        state.maintainerAddress = maintainerAddr;
+        state.isMaintainer =
+          maintainerAddr.toLowerCase() === state.account.toLowerCase();
+      } catch (err) {
+        console.warn("讀取 maintainer 失敗：", err);
+        state.isMaintainer = false;
+      }
+      updateWalletAndRoleUI();
+    }
+
+    // 建立可寫入的 Signer 與合約實例
+    async function initSignerContract() {
+      if (!window.ethereum || !state.account) {
+        state.browserProvider = null;
+        state.signer = null;
+        state.writeContract = null;
+        return;
+      }
+      state.browserProvider = new ethers.BrowserProvider(window.ethereum);
+      state.signer = await state.browserProvider.getSigner();
+      if (state.activeContractAddress && state.chainId === BASE_SEPOLIA.chainId) {
+        state.writeContract = new ethers.Contract(
+          state.activeContractAddress,
+          CONTRACT_ABI,
+          state.signer
+        );
+      } else {
+        state.writeContract = null;
+      }
+    }
+
+    // 連接錢包主流程
+    async function connectWallet() {
+      if (typeof ethers === "undefined") {
+        showToast("error", "ethers.js 尚未載入完成，請重新整理頁面。");
+        return false;
+      }
+      if (!window.ethereum) {
+        showToast("error", "未偵測到以太坊錢包，請安裝 MetaMask 瀏覽器擴充功能後重新整理。");
+        return false;
+      }
+
+      const prevText = el.connectWalletBtn.textContent;
+      el.connectWalletBtn.disabled = true;
+      el.connectWalletBtn.textContent = "連接中…";
+
+      try {
+        const accounts = await window.ethereum.request({
+          method: "eth_requestAccounts",
+        });
+        if (!accounts || accounts.length === 0) {
+          showToast("error", "未取得錢包帳號，請確認 MetaMask 已解鎖並授權連線。");
+          el.connectWalletBtn.textContent = prevText;
+          return false;
+        }
+
+        state.account = ethers.getAddress(accounts[0]);
+        await ensureBaseSepoliaNetwork();
+        await initSignerContract();
+        await syncMaintainerRole();
+        renderKanbanBoard(); // 重新渲染以顯示或隱藏維護者推進按鈕
+        updateSubmitButtonState();
+
+        if (!state.activeContractAddress) {
+          showToast(
+            "info",
+            `已連接錢包 <span class="mono">${escapeHtml(shortHex(state.account))}</span>，但合約地址尚未設定，暫時無法送出鏈上交易。`
+          );
+        } else {
+          showToast(
+            "success",
+            `已連接錢包 <span class="mono">${escapeHtml(shortHex(state.account))}</span>（角色：${state.isMaintainer ? "維護者" : "回報者"}）`
+          );
+        }
+        return true;
+      } catch (err) {
+        showError(err, "連接錢包失敗");
+        updateWalletAndRoleUI();
+        return false;
+      } finally {
+        el.connectWalletBtn.disabled = false;
+        updateWalletAndRoleUI();
+      }
+    }
+
+    // 監聽 MetaMask 帳號與網路切換事件
+    function bindWalletEvents() {
+      if (!window.ethereum || typeof window.ethereum.on !== "function") return;
+
+      window.ethereum.on("accountsChanged", async (accounts) => {
+        try {
+          if (!accounts || accounts.length === 0) {
+            state.account = null;
+            state.signer = null;
+            state.writeContract = null;
+            state.isMaintainer = false;
+            updateWalletAndRoleUI();
+            renderKanbanBoard();
+            updateSubmitButtonState();
+            showToast("info", "錢包已中斷連線，目前為唯讀檢視模式。");
+            return;
+          }
+
+          state.account = ethers.getAddress(accounts[0]);
+          const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+          state.chainId = parseInt(chainHex, 16);
+          await initSignerContract();
+          await syncMaintainerRole();
+          renderKanbanBoard();
+          updateSubmitButtonState();
+          showToast(
+            "info",
+            `已切換帳號至 <span class="mono">${escapeHtml(shortHex(state.account))}</span>（角色：${state.isMaintainer ? "維護者" : "回報者"}）`
+          );
+        } catch (err) {
+          showError(err, "更新錢包帳號狀態失敗");
+        }
+      });
+
+      window.ethereum.on("chainChanged", async (chainIdHex) => {
+        try {
+          state.chainId = parseInt(chainIdHex, 16);
+          await initSignerContract();
+          if (state.chainId !== BASE_SEPOLIA.chainId) {
+            updateWalletAndRoleUI();
+            updateSubmitButtonState();
+            showToast("error", "偵測到錢包已切換至其他網路，請切回 Base Sepolia（84532）以進行鏈上操作。");
+          } else {
+            await syncMaintainerRole();
+            renderKanbanBoard();
+            updateSubmitButtonState();
+            showToast("success", "已切換回 Base Sepolia 網路。");
+          }
+        } catch (err) {
+          showError(err, "處理網路變更失敗");
+        }
+      });
+    }
+
+    /* =====================================================================
+       區塊二：正規化雜湊計算、預檢（防競態）與提交上鏈
+       ===================================================================== */
+    function computeReportHashFromInputs() {
+      const fields = [
+        el.inputProduct.value,
+        el.inputVersion.value,
+        el.inputVulnType.value,
+        el.inputPath.value,
+      ];
+      const trimmed = fields.map((v) => v.trim().toLowerCase());
+      const hasAnyValue = trimmed.some((v) => v.length > 0);
+      const isComplete = trimmed.every((v) => v.length > 0);
+
+      state.isFormComplete = isComplete;
+
+      if (!hasAnyValue) {
+        state.currentHash = "";
+        el.computedHashText.textContent = "請輸入上方欄位以即時計算雜湊";
+        el.computedHashText.classList.add("empty");
+        el.copyHashBtn.disabled = true;
+        return "";
+      }
+
+      if (typeof ethers === "undefined") {
+        state.currentHash = "";
+        el.computedHashText.textContent = "ethers.js 載入失敗，無法計算雜湊";
+        el.computedHashText.classList.add("empty");
+        el.copyHashBtn.disabled = true;
+        return "";
+      }
+
+      // 依工單規則：每欄 trim + 轉小寫，以 "\n" 連接後做 keccak256(utf8)
+      const normalized = trimmed.join("\n");
+      const hash = ethers.keccak256(ethers.toUtf8Bytes(normalized));
+      state.currentHash = hash;
+      el.computedHashText.textContent = hash;
+      el.computedHashText.classList.remove("empty");
+      el.copyHashBtn.disabled = false;
+      return hash;
+    }
+
+    function setPrecheckDisplay(styleClass, text) {
+      el.precheckBar.className = "precheck-bar" + (styleClass ? " " + styleClass : "");
+      el.precheckStatusText.textContent = text;
+    }
+
+    function updateSubmitButtonState() {
+      if (state.isSubmitting) {
+        el.submitReportBtn.disabled = true;
+        return;
+      }
+      if (!state.activeContractAddress) {
+        el.submitReportBtn.disabled = true;
+        return;
+      }
+      if (!state.isFormComplete || !state.currentHash) {
+        el.submitReportBtn.disabled = true;
+        return;
+      }
+      if (state.precheckDuplicate) {
+        el.submitReportBtn.disabled = true;
+        return;
+      }
+      el.submitReportBtn.disabled = false;
+    }
+
+    // 預檢雜湊是否已登記（使用遞增 requestId 防止舊請求覆寫新輸入）
+    async function runPrecheck(immediate = false) {
+      if (state.precheckTimer) {
+        clearTimeout(state.precheckTimer);
+        state.precheckTimer = null;
+      }
+
+      const hash = state.currentHash;
+      state.precheckDuplicate = false;
+      state.precheckChecked = false;
+
+      if (!state.activeContractAddress || !state.readContract) {
+        setPrecheckDisplay("status-warn", "合約地址尚未設定，無法預檢");
+        updateSubmitButtonState();
+        return;
+      }
+
+      if (!state.isFormComplete || !hash) {
+        // 遞增序號使先前未完成的請求作廢
+        state.precheckRequestId += 1;
+        setPrecheckDisplay("", "請輸入完整四個欄位以進行鏈上重複預檢");
+        updateSubmitButtonState();
+        return;
+      }
+
+      const executeQuery = async () => {
+        const reqId = ++state.precheckRequestId;
+        setPrecheckDisplay("", "正在向鏈上查詢重複狀態…");
+        updateSubmitButtonState();
+
+        try {
+          const report = await state.readContract.getReport(hash);
+          // 競態保護：若期間使用者已修改欄位或發出新請求，忽略此次結果
+          if (reqId !== state.precheckRequestId || hash !== state.currentHash) {
+            return;
+          }
+
+          const statusNum = Number(report.status);
+          state.precheckChecked = true;
+
+          if (statusNum === 0) {
+            state.precheckDuplicate = false;
+            setPrecheckDisplay("status-ok", "尚未登記，可以提交");
+          } else {
+            state.precheckDuplicate = true;
+            const statusLabel = STATUS_NAMES[statusNum] || `狀態 ${statusNum}`;
+            setPrecheckDisplay(
+              "status-dup",
+              `已有人回報（目前狀態：${statusLabel}，回報者：${shortHex(report.reporter)}），無法重複提交`
+            );
+          }
+        } catch (err) {
+          if (reqId !== state.precheckRequestId) return;
+          state.precheckDuplicate = false;
+          setPrecheckDisplay("status-warn", "預檢查詢失敗：" + truncateText(formatErrorMessage(err), 90));
+        } finally {
+          if (reqId === state.precheckRequestId) {
+            updateSubmitButtonState();
+          }
+        }
+      };
+
+      if (immediate) {
+        await executeQuery();
+      } else {
+        state.precheckTimer = setTimeout(executeQuery, 260);
+      }
+    }
+
+    function handleFormInputChange() {
+      computeReportHashFromInputs();
+      runPrecheck(false);
+    }
+
+    // 填入 Demo 範例
+    function fillDemoReport() {
+      el.inputProduct.value = DEMO_REPORT.product;
+      el.inputVersion.value = DEMO_REPORT.version;
+      el.inputVulnType.value = DEMO_REPORT.vulnType;
+      el.inputPath.value = DEMO_REPORT.path;
+      computeReportHashFromInputs();
+      runPrecheck(true);
+    }
+
+    function clearFormInputs() {
+      el.inputProduct.value = "";
+      el.inputVersion.value = "";
+      el.inputVulnType.value = "";
+      el.inputPath.value = "";
+      computeReportHashFromInputs();
+      runPrecheck(true);
+    }
+
+    // 提交報告上鏈
+    async function handleSubmitReport(evt) {
+      evt.preventDefault();
+      if (state.isSubmitting) return;
+
+      if (!state.activeContractAddress) {
+        showToast("error", "合約地址尚未設定，無法提交報告上鏈。");
+        return;
+      }
+
+      if (!state.isFormComplete || !state.currentHash) {
+        showToast("error", "請完整填寫產品、版本、漏洞類型與路徑四個欄位。");
+        return;
+      }
+
+      if (state.precheckDuplicate) {
+        showToast("error", "已有人回報這份報告，無法重複提交。");
+        return;
+      }
+
+      // 若尚未連接錢包，先引導連接
+      if (!state.account) {
+        const connected = await connectWallet();
+        if (!connected) return;
+      }
+
+      state.isSubmitting = true;
+      el.submitReportBtn.disabled = true;
+      el.submitReportBtn.textContent = "準備交易中…";
+
+      try {
+        const onRightNetwork = await ensureBaseSepoliaNetwork();
+        if (!onRightNetwork) return;
+
+        await initSignerContract();
+        if (!state.writeContract) {
+          showToast("error", "無法建立簽章合約實例，請確認錢包連線與網路狀態。");
+          return;
+        }
+
+        const hashToSubmit = state.currentHash;
+        el.submitReportBtn.textContent = "請在錢包簽名…";
+        const tx = await state.writeContract.submitReport(hashToSubmit);
+
+        el.submitReportBtn.textContent = "等待鏈上確認…";
+        showToast("info", `交易已送出，等待區塊確認… ${buildTxLinkHtml(tx.hash)}`);
+
+        await tx.wait();
+
+        showToast(
+          "success",
+          `報告已成功登記上鏈（雜湊 <span class="mono">${escapeHtml(shortHex(hashToSubmit))}</span>）。${buildTxLinkHtml(tx.hash)}`
+        );
+
+        // 成功後刷新看板、統計、事件牆與目前預檢狀態
+        await Promise.all([loadBoardAndStats(), loadPastEvents()]);
+        await runPrecheck(true);
+      } catch (err) {
+        showError(err);
+      } finally {
+        state.isSubmitting = false;
+        el.submitReportBtn.textContent = "提交報告上鏈";
+        updateSubmitButtonState();
+      }
+    }
+
+    /* =====================================================================
+       區塊三：三欄看板載入、渲染與維護者推進狀態
+       ===================================================================== */
+    async function loadBoardAndStats() {
+      if (!state.activeContractAddress || !state.readContract) {
+        el.statReportCount.textContent = "-";
+        el.statFixedCount.textContent = "-";
+        state.reports = [];
+        renderKanbanBoard();
+        return;
+      }
+
+      if (state.isLoadingBoard) return;
+      state.isLoadingBoard = true;
+      el.refreshBoardBtn.disabled = true;
+      el.refreshBoardBtn.textContent = "載入中…";
+
+      try {
+        // 同步取得統計數據
+        const [totalCount, fixedCount] = await Promise.all([
+          state.readContract.reportCount(),
+          state.readContract.fixedCount(),
+        ]);
+
+        el.statReportCount.textContent = totalCount.toString();
+        el.statFixedCount.textContent = fixedCount.toString();
+
+        // 分頁呼叫 getReportHashes(offset, PAGE_SIZE) 直到取完
+        const allHashes = [];
+        let offset = 0;
+        while (true) {
+          const page = await state.readContract.getReportHashes(offset, PAGE_SIZE);
+          for (const h of page) {
+            allHashes.push(h);
+          }
+          if (page.length < PAGE_SIZE) break;
+          offset += page.length;
+        }
+
+        // 逐批呼叫 getReport(hash) 避免單次並發過多造成公共 RPC 限流
+        const loadedReports = [];
+        const CHUNK_SIZE = 15;
+        for (let i = 0; i < allHashes.length; i += CHUNK_SIZE) {
+          const chunk = allHashes.slice(i, i + CHUNK_SIZE);
+          const chunkResults = await Promise.all(
+            chunk.map(async (reportHash) => {
+              const r = await state.readContract.getReport(reportHash);
+              return {
+                hash: reportHash,
+                reporter: r.reporter,
+                status: Number(r.status),
+                createdAt: Number(r.createdAt),
+                updatedAt: Number(r.updatedAt),
+              };
+            })
+          );
+          loadedReports.push(...chunkResults);
+        }
+
+        // 新登記的報告顯示在最上方
+        loadedReports.sort((a, b) => b.createdAt - a.createdAt);
+        state.reports = loadedReports;
+        renderKanbanBoard();
+      } catch (err) {
+        showError(err, "載入看板資料失敗");
+      } finally {
+        state.isLoadingBoard = false;
+        el.refreshBoardBtn.disabled = false;
+        el.refreshBoardBtn.textContent = "重新整理看板";
+      }
+    }
+
+    function buildReportCardHtml(report) {
+      const dots = STATUS_PROGRESS[report.status] || "○○○";
+      const safeHash = escapeHtml(report.hash);
+      const shortHash = escapeHtml(shortHex(report.hash));
+      const shortReporter = escapeHtml(shortHex(report.reporter));
+      const safeReporter = escapeHtml(report.reporter);
+      const createdText = escapeHtml(formatTimestamp(report.createdAt));
+
+      let footerHtml = "";
+      if (report.status === 3) {
+        footerHtml = `
+          <div class="card-footer">
+            <span class="locked-tag">已鎖定，不可修改</span>
+          </div>
+        `;
+      } else if (state.isMaintainer && report.status === 1) {
+        footerHtml = `
+          <div class="card-footer">
+            <button
+              type="button"
+              class="btn btn-triage btn-sm js-advance-btn"
+              data-hash="${safeHash}"
+              data-next-status="2"
+            >標記已確認</button>
+          </div>
+        `;
+      } else if (state.isMaintainer && report.status === 2) {
+        footerHtml = `
+          <div class="card-footer">
+            <button
+              type="button"
+              class="btn btn-fix btn-sm js-advance-btn"
+              data-hash="${safeHash}"
+              data-next-status="3"
+            >標記已修補</button>
+          </div>
+        `;
+      }
+
+      return `
+        <article class="report-card">
+          <div class="card-top">
+            <span class="card-hash" title="${safeHash}">${shortHash}</span>
+            <span class="progress-dots status-${report.status}" aria-label="狀態進度 ${escapeHtml(STATUS_NAMES[report.status] || "")}">${dots}</span>
+          </div>
+          <div class="card-meta">
+            <div class="card-meta-row">
+              <span class="card-meta-label">回報者</span>
+              <span class="mono" title="${safeReporter}">${shortReporter}</span>
+            </div>
+            <div class="card-meta-row">
+              <span class="card-meta-label">登記時間</span>
+              <span>${createdText}</span>
+            </div>
+          </div>
+          ${footerHtml}
+        </article>
+      `;
+    }
+
+    function renderKanbanBoard() {
+      const openList = state.reports.filter((r) => r.status === 1);
+      const triagedList = state.reports.filter((r) => r.status === 2);
+      const fixedList = state.reports.filter((r) => r.status === 3);
+
+      el.countOpen.textContent = String(openList.length);
+      el.countTriaged.textContent = String(triagedList.length);
+      el.countFixed.textContent = String(fixedList.length);
+
+      const emptyMsg = state.activeContractAddress
+        ? '<div class="empty-state">目前沒有報告</div>'
+        : '<div class="empty-state">合約地址尚未設定</div>';
+
+      el.listOpen.innerHTML = openList.length
+        ? openList.map(buildReportCardHtml).join("")
+        : emptyMsg;
+
+      el.listTriaged.innerHTML = triagedList.length
+        ? triagedList.map(buildReportCardHtml).join("")
+        : emptyMsg;
+
+      el.listFixed.innerHTML = fixedList.length
+        ? fixedList.map(buildReportCardHtml).join("")
+        : emptyMsg;
+    }
+
+    // 維護者推進報告狀態（Open→Triaged=2，Triaged→Fixed=3）
+    async function handleAdvanceStatus(buttonEl, reportHash, nextStatus) {
+      if (!state.activeContractAddress) {
+        showToast("error", "合約地址尚未設定，無法執行狀態更新。");
+        return;
+      }
+
+      if (!state.account) {
+        const ok = await connectWallet();
+        if (!ok) return;
+      }
+
+      const originalText = buttonEl.textContent;
+      buttonEl.disabled = true;
+      buttonEl.textContent = "請在錢包簽名…";
+
+      try {
+        const onRightNetwork = await ensureBaseSepoliaNetwork();
+        if (!onRightNetwork) return;
+
+        await initSignerContract();
+        if (!state.writeContract) {
+          showToast("error", "無法建立簽章合約實例，請重新連接錢包。");
+          return;
+        }
+
+        const tx = await state.writeContract.advanceStatus(reportHash, nextStatus);
+        buttonEl.textContent = "等待鏈上確認…";
+        showToast("info", `狀態更新交易已送出，等待確認… ${buildTxLinkHtml(tx.hash)}`);
+
+        await tx.wait();
+
+        const targetLabel = STATUS_NAMES[nextStatus] || String(nextStatus);
+        showToast(
+          "success",
+          `報告 <span class="mono">${escapeHtml(shortHex(reportHash))}</span> 狀態已更新為 <strong>${escapeHtml(targetLabel)}</strong>。${buildTxLinkHtml(tx.hash)}`
+        );
+
+        await Promise.all([loadBoardAndStats(), loadPastEvents()]);
+        if (state.currentHash && state.currentHash.toLowerCase() === reportHash.toLowerCase()) {
+          await runPrecheck(true);
+        }
+      } catch (err) {
+        showError(err);
+      } finally {
+        buttonEl.disabled = false;
+        buttonEl.textContent = originalText;
+      }
+    }
+
+    /* =====================================================================
+       區塊四：事件牆（歷史查詢降級機制 + 即時監聽）
+       ===================================================================== */
+    function setLiveIndicator(active, text) {
+      el.liveDot.className = "live-dot" + (active ? " active" : "");
+      el.liveLabel.textContent = text;
+    }
+
+    function detachEventListeners() {
+      if (state.readContract) {
+        try {
+          state.readContract.removeAllListeners();
+        } catch (_) {
+          // 忽略清除監聽器時的非致命錯誤
+        }
+      }
+    }
+
+    function normalizeEventEntry(entry) {
+      const key = `${entry.name}:${(entry.txHash || "").toLowerCase()}:${entry.logIndex ?? 0}`;
+      return { ...entry, key };
+    }
+
+    function upsertEventItem(rawEntry, prepend = false) {
+      const item = normalizeEventEntry(rawEntry);
+      if (state.eventKeys.has(item.key)) return false;
+      state.eventKeys.add(item.key);
+
+      if (prepend) {
+        state.events.unshift(item);
+      } else {
+        state.events.push(item);
+      }
+      return true;
+    }
+
+    function renderEventWall() {
+      if (!state.activeContractAddress) {
+        el.eventList.innerHTML = '<div class="empty-state">合約地址尚未設定，無法載入事件</div>';
+        return;
+      }
+
+      if (state.events.length === 0) {
+        el.eventList.innerHTML = '<div class="empty-state">最近區塊範圍內尚無鏈上事件紀錄</div>';
+        return;
+      }
+
+      el.eventList.innerHTML = state.events
+        .map((ev) => {
+          const isSubmit = ev.name === "ReportSubmitted";
+          const tagClass = isSubmit ? "tag-submit" : "tag-update";
+          const shortHash = escapeHtml(shortHex(ev.reportHash));
+          const fullHash = escapeHtml(ev.reportHash);
+
+          let detailHtml = "";
+          if (isSubmit) {
+            detailHtml = `回報者 <span class="mono" title="${escapeHtml(ev.reporter)}">${escapeHtml(shortHex(ev.reporter))}</span>`;
+          } else {
+            const fromLabel = escapeHtml(STATUS_NAMES[ev.prevStatus] || String(ev.prevStatus));
+            const toLabel = escapeHtml(STATUS_NAMES[ev.newStatus] || String(ev.newStatus));
+            detailHtml = `狀態變化 <strong>${fromLabel} → ${toLabel}</strong>`;
+          }
+
+          const txLink = ev.txHash
+            ? `<a href="${BASE_SEPOLIA.explorerUrl}/tx/${encodeURIComponent(ev.txHash)}" target="_blank" rel="noopener noreferrer">BaseScan ↗</a>`
+            : "";
+
+          const blockText = ev.blockNumber ? `區塊 #${ev.blockNumber}` : "";
+
+          return `
+            <div class="event-item">
+              <div class="event-main">
+                <span class="event-tag ${tagClass}">${escapeHtml(ev.name)}</span>
+                <span class="mono" title="${fullHash}">${shortHash}</span>
+                <span class="event-detail">${detailHtml}</span>
+              </div>
+              <div class="event-right">
+                <span class="mono">${escapeHtml(blockText)}</span>
+                ${txLink}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    // 查詢歷史事件（依序嘗試 50000 → 10000 → 2000 區塊，避免公共 RPC 區間限制）
+    async function loadPastEvents() {
+      if (!state.activeContractAddress || !state.readContract || !state.readProvider) {
+        state.events = [];
+        state.eventKeys.clear();
+        renderEventWall();
+        return;
+      }
+
+      if (state.isLoadingEvents) return;
+      state.isLoadingEvents = true;
+      el.refreshEventsBtn.disabled = true;
+      el.refreshEventsBtn.textContent = "載入中…";
+
+      try {
+        const latestBlock = await state.readProvider.getBlockNumber();
+        let submittedLogs = null;
+        let updatedLogs = null;
+        let lastErr = null;
+
+        for (const lookback of EVENT_LOOKBACK_STEPS) {
+          const fromBlock = Math.max(0, latestBlock - lookback);
+          try {
+            const [sLogs, uLogs] = await Promise.all([
+              state.readContract.queryFilter(
+                state.readContract.filters.ReportSubmitted(),
+                fromBlock,
+                "latest"
+              ),
+              state.readContract.queryFilter(
+                state.readContract.filters.StatusUpdated(),
+                fromBlock,
+                "latest"
+              ),
+            ]);
+            submittedLogs = sLogs;
+            updatedLogs = uLogs;
+            break;
+          } catch (rangeErr) {
+            lastErr = rangeErr;
+            // 若 RPC 拒絕大區間查詢，自動降級縮小區塊範圍重試
+          }
+        }
+
+        if (submittedLogs === null || updatedLogs === null) {
+          throw lastErr || new Error("無法查詢歷史事件");
+        }
+
+        const collected = [];
+
+        for (const log of submittedLogs) {
+          collected.push({
+            name: "ReportSubmitted",
+            reportHash: log.args?.reportHash ?? log.args?.[0] ?? "",
+            reporter: log.args?.reporter ?? log.args?.[1] ?? "",
+            txHash: log.transactionHash,
+            blockNumber: log.blockNumber,
+            logIndex: log.index ?? log.logIndex ?? 0,
+          });
+        }
+
+        for (const log of updatedLogs) {
+          collected.push({
+            name: "StatusUpdated",
+            reportHash: log.args?.reportHash ?? log.args?.[0] ?? "",
+            prevStatus: Number(log.args?.prevStatus ?? log.args?.[1] ?? 0),
+            newStatus: Number(log.args?.newStatus ?? log.args?.[2] ?? 0),
+            txHash: log.transactionHash,
+            blockNumber: log.blockNumber,
+            logIndex: log.index ?? log.logIndex ?? 0,
+          });
+        }
+
+        // 依區塊號與 logIndex 倒序排列（最新事件在最上方）
+        collected.sort((a, b) => {
+          if (b.blockNumber !== a.blockNumber) return b.blockNumber - a.blockNumber;
+          return (b.logIndex || 0) - (a.logIndex || 0);
+        });
+
+        state.events = [];
+        state.eventKeys.clear();
+        for (const item of collected) {
+          upsertEventItem(item, false);
+        }
+
+        renderEventWall();
+      } catch (err) {
+        console.warn("查詢歷史事件失敗：", err);
+        showError(err, "載入歷史事件失敗");
+      } finally {
+        state.isLoadingEvents = false;
+        el.refreshEventsBtn.disabled = false;
+        el.refreshEventsBtn.textContent = "重新載入事件";
+      }
+    }
+
+    // 註冊即時合約事件監聽（新事件直接插入事件牆最頂部）
+    function attachLiveEventListeners() {
+      if (!state.activeContractAddress || !state.readContract) {
+        setLiveIndicator(false, "合約未設定");
+        return;
+      }
+
+      try {
+        detachEventListeners();
+
+        state.readContract.on("ReportSubmitted", (reportHash, reporter, reportCount, payload) => {
+          const log = payload?.log || payload || {};
+          const inserted = upsertEventItem(
+            {
+              name: "ReportSubmitted",
+              reportHash,
+              reporter,
+              txHash: log.transactionHash || "",
+              blockNumber: log.blockNumber || 0,
+              logIndex: log.index ?? log.logIndex ?? 0,
+            },
+            true
+          );
+          if (inserted) {
+            renderEventWall();
+            // 同步刷新看板與頂部統計
+            loadBoardAndStats();
+          }
+        });
+
+        state.readContract.on("StatusUpdated", (reportHash, prevStatus, newStatus, fixedCount, payload) => {
+          const log = payload?.log || payload || {};
+          const inserted = upsertEventItem(
+            {
+              name: "StatusUpdated",
+              reportHash,
+              prevStatus: Number(prevStatus),
+              newStatus: Number(newStatus),
+              txHash: log.transactionHash || "",
+              blockNumber: log.blockNumber || 0,
+              logIndex: log.index ?? log.logIndex ?? 0,
+            },
+            true
+          );
+          if (inserted) {
+            renderEventWall();
+            loadBoardAndStats();
+          }
+        });
+
+        setLiveIndicator(true, "即時事件監聽中");
+      } catch (err) {
+        console.warn("建立即時事件監聽失敗：", err);
+        setLiveIndicator(false, "即時監聽未啟用（可手動重新載入）");
+      }
+    }
+
+    /* =====================================================================
+       事件委派與 UI 互動綁定
+       ===================================================================== */
+    function bindUIEvents() {
+      el.toastCloseBtn.addEventListener("click", hideToast);
+      el.connectWalletBtn.addEventListener("click", connectWallet);
+
+      el.switchNetworkBtn.addEventListener("click", async () => {
+        el.switchNetworkBtn.disabled = true;
+        el.switchNetworkBtn.textContent = "切換中…";
+        try {
+          await ensureBaseSepoliaNetwork();
+          await initSignerContract();
+          await syncMaintainerRole();
+          renderKanbanBoard();
+          updateSubmitButtonState();
+          showToast("success", "已切換至 Base Sepolia 網路。");
+        } catch (err) {
+          showError(err, "切換網路失敗");
+        } finally {
+          el.switchNetworkBtn.disabled = false;
+          el.switchNetworkBtn.textContent = "切換至 Base Sepolia";
+        }
+      });
+
+      el.fillDemoBtn.addEventListener("click", fillDemoReport);
+      el.clearFormBtn.addEventListener("click", clearFormInputs);
+
+      el.copyHashBtn.addEventListener("click", async () => {
+        if (!state.currentHash) return;
+        try {
+          await navigator.clipboard.writeText(state.currentHash);
+          const oldText = el.copyHashBtn.textContent;
+          el.copyHashBtn.textContent = "已複製";
+          setTimeout(() => {
+            el.copyHashBtn.textContent = oldText;
+          }, 1200);
+        } catch (_) {
+          showToast("info", `請手動複製雜湊：<span class="mono">${escapeHtml(state.currentHash)}</span>`);
+        }
+      });
+
+      [el.inputProduct, el.inputVersion, el.inputVulnType, el.inputPath].forEach((input) => {
+        input.addEventListener("input", handleFormInputChange);
+      });
+
+      el.registerForm.addEventListener("submit", handleSubmitReport);
+      el.refreshBoardBtn.addEventListener("click", loadBoardAndStats);
+      el.refreshEventsBtn.addEventListener("click", loadPastEvents);
+
+      // 看板推進按鈕事件委派（涵蓋 Open 與 Triaged 兩欄）
+      [el.listOpen, el.listTriaged].forEach((container) => {
+        container.addEventListener("click", (evt) => {
+          const btn = evt.target.closest(".js-advance-btn");
+          if (!btn || btn.disabled) return;
+          const hash = btn.getAttribute("data-hash");
+          const nextStatus = Number(btn.getAttribute("data-next-status"));
+          if (hash && (nextStatus === 2 || nextStatus === 3)) {
+            handleAdvanceStatus(btn, hash, nextStatus);
+          }
+        });
+      });
+    }
+
+    // 頁面載入時檢查錢包是否已授權過帳號（靜默讀取，不主動跳窗）
+    async function tryRestoreExistingWalletSession() {
+      if (!window.ethereum || typeof ethers === "undefined") return;
+      try {
+        const accounts = await window.ethereum.request({ method: "eth_accounts" });
+        if (accounts && accounts.length > 0) {
+          state.account = ethers.getAddress(accounts[0]);
+          const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+          state.chainId = parseInt(chainHex, 16);
+          await initSignerContract();
+          await syncMaintainerRole();
+        }
+      } catch (err) {
+        console.warn("讀取既有錢包連線狀態失敗：", err);
+      }
+      updateWalletAndRoleUI();
+    }
+
+    /* =====================================================================
+       啟動入口
+       ===================================================================== */
+    async function bootstrap() {
+      bindUIEvents();
+      bindWalletEvents();
+      resolveContractAddress();
+      updateContractConfigUI();
+      initReadOnlyContract();
+
+      // 初始計算與預檢提示
+      computeReportHashFromInputs();
+      if (!state.activeContractAddress) {
+        setPrecheckDisplay("status-warn", "合約地址尚未設定，無法預檢");
+      }
+      updateSubmitButtonState();
+      updateWalletAndRoleUI();
+
+      // 若已有授權錢包，靜默恢復帳號與角色
+      await tryRestoreExistingWalletSession();
+
+      // 若有合約地址，立即透過唯讀 Provider 載入看板、統計與歷史事件並啟動監聽
+      if (state.activeContractAddress && state.readContract) {
+        await Promise.all([loadBoardAndStats(), loadPastEvents()]);
+        attachLiveEventListeners();
+      } else {
+        renderKanbanBoard();
+        renderEventWall();
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", bootstrap);
+    window.addEventListener("beforeunload", detachEventListeners);
+  </script>
+</body>
+</html>

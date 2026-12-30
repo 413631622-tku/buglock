@@ -1,0 +1,1583 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BugLock 合約部署｜Base Sepolia</title>
+  <style>
+    /* =====================================================================
+       BugLock 合約部署頁：乾淨專業淺色安全稽核風格（無漸層、字大易讀、手機可用）
+       ===================================================================== */
+    :root {
+      --bg-page: #f4f6f8;
+      --bg-card: #ffffff;
+      --bg-subtle: #f8fafc;
+      --border: #d8dee6;
+      --border-strong: #b8c2ce;
+
+      --text-primary: #111827;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+
+      --btn-primary-bg: #0f172a;
+      --btn-primary-hover: #1e293b;
+      --btn-primary-text: #ffffff;
+
+      --btn-deploy-bg: #047857;
+      --btn-deploy-hover: #065f46;
+      --btn-deploy-text: #ffffff;
+
+      --btn-secondary-bg: #ffffff;
+      --btn-secondary-hover: #f1f5f9;
+      --btn-secondary-text: #0f172a;
+
+      --info-text: #1e40af;
+      --info-bg: #eff6ff;
+      --info-border: #93c5fd;
+
+      --warn-text: #92400e;
+      --warn-bg: #fffbeb;
+      --warn-border: #f59e0b;
+
+      --danger-text: #991b1b;
+      --danger-bg: #fef2f2;
+      --danger-border: #f87171;
+
+      --success-text: #065f46;
+      --success-bg: #ecfdf5;
+      --success-border: #34d399;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.07);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC",
+        "Microsoft JhengHei", "Noto Sans TC", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+        "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--info-text);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px 18px 64px;
+    }
+
+    /* 頁首 */
+    .page-header {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .header-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background-color: var(--bg-subtle);
+      color: var(--text-secondary);
+    }
+
+    .tag-network {
+      background-color: var(--info-bg);
+      border-color: var(--info-border);
+      color: var(--info-text);
+    }
+
+    .tag-free {
+      background-color: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+
+    .page-title {
+      margin: 0 0 8px;
+      font-size: 1.85rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.25;
+    }
+
+    .page-desc {
+      margin: 0;
+      font-size: 1.05rem;
+      color: var(--text-secondary);
+    }
+
+    /* 訊息回饋區 */
+    .message-box {
+      display: none;
+      padding: 16px 18px;
+      border-radius: var(--radius-md);
+      border: 1.5px solid var(--border);
+      background-color: var(--bg-card);
+      margin-bottom: 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+      word-break: break-word;
+    }
+
+    .message-box.visible {
+      display: block;
+    }
+
+    .message-box.type-error {
+      background-color: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .message-box.type-warn {
+      background-color: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+
+    .message-box.type-info {
+      background-color: var(--info-bg);
+      border-color: var(--info-border);
+      color: var(--info-text);
+    }
+
+    .message-box.type-success {
+      background-color: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+
+    .message-detail {
+      margin-top: 6px;
+      font-size: 0.9rem;
+      font-weight: 400;
+      font-family: var(--font-mono);
+      opacity: 0.9;
+      word-break: break-all;
+    }
+
+    .message-actions {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 步驟卡片 */
+    .step-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background-color: var(--btn-primary-bg);
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .step-num.done {
+      background-color: var(--btn-deploy-bg);
+    }
+
+    .step-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .step-hint {
+      margin: 0 0 16px;
+      font-size: 0.98rem;
+      color: var(--text-secondary);
+    }
+
+    /* 按鈕 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 12px 22px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid transparent;
+      font-family: inherit;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      text-decoration: none;
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--btn-primary-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--btn-secondary-bg);
+      color: var(--btn-secondary-text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--btn-secondary-hover);
+    }
+
+    .btn-sm {
+      min-height: 38px;
+      padding: 7px 14px;
+      font-size: 0.92rem;
+    }
+
+    .btn-deploy {
+      width: 100%;
+      min-height: 60px;
+      padding: 16px 24px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      background-color: var(--btn-deploy-bg);
+      color: var(--btn-deploy-text);
+      border-radius: var(--radius-sm);
+    }
+
+    .btn-deploy:hover:not(:disabled) {
+      background-color: var(--btn-deploy-hover);
+    }
+
+    .btn-deploy.deployed {
+      background-color: #475569;
+      opacity: 0.85;
+    }
+
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* 錢包資訊區 */
+    .wallet-info {
+      display: none;
+      margin-top: 18px;
+      border-top: 1px solid var(--border);
+      padding-top: 18px;
+    }
+
+    .wallet-info.visible {
+      display: block;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .info-item {
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+    }
+
+    .info-label {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .info-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      word-break: break-all;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    .balance-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .balance-value {
+      font-family: var(--font-mono);
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .balance-value.zero {
+      color: var(--danger-text);
+    }
+
+    .network-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      font-weight: 700;
+    }
+
+    .network-pill.ok {
+      background-color: var(--success-bg);
+      color: var(--success-text);
+      border: 1px solid var(--success-border);
+    }
+
+    .network-pill.bad {
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+      border: 1px solid var(--danger-border);
+    }
+
+    /* 醒目提醒框（維護者警告 & 餘額為 0 警告） */
+    .callout {
+      padding: 16px 18px;
+      border-radius: var(--radius-sm);
+      border-left: 5px solid var(--warn-border);
+      border-top: 1px solid var(--warn-border);
+      border-right: 1px solid var(--warn-border);
+      border-bottom: 1px solid var(--warn-border);
+      background-color: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 1.02rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .callout-title {
+      font-size: 1.06rem;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .callout-danger {
+      display: none;
+      border-left-color: var(--danger-border);
+      border-color: var(--danger-border);
+      background-color: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    .callout-danger.visible {
+      display: block;
+    }
+
+    /* 部署進度條 */
+    .progress-box {
+      display: none;
+      margin-top: 16px;
+      padding: 16px 18px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--info-border);
+      background-color: var(--info-bg);
+      color: var(--info-text);
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .progress-box.visible {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 3px solid rgba(30, 64, 175, 0.25);
+      border-top-color: var(--info-text);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .tx-link-wrap {
+      width: 100%;
+      font-size: 0.9rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      word-break: break-all;
+    }
+
+    /* 部署成功結果區 */
+    .result-card {
+      display: none;
+      background-color: var(--success-bg);
+      border: 2px solid var(--success-border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .result-card.visible {
+      display: block;
+    }
+
+    .result-title {
+      margin: 0 0 12px;
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: var(--success-text);
+    }
+
+    .contract-address-box {
+      background-color: #ffffff;
+      border: 2px solid var(--success-border);
+      border-radius: var(--radius-sm);
+      padding: 16px 18px;
+      font-family: var(--font-mono);
+      font-size: 1.32rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      word-break: break-all;
+      user-select: all;
+      margin-bottom: 16px;
+      letter-spacing: 0.01em;
+    }
+
+    .result-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .result-next-step {
+      background-color: #ffffff;
+      border: 1px solid var(--success-border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    /* 頁尾資訊 */
+    .footer-meta {
+      text-align: center;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      margin-top: 24px;
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 16px 12px 48px;
+      }
+
+      .page-header,
+      .step-card,
+      .result-card {
+        padding: 18px;
+      }
+
+      .page-title {
+        font-size: 1.5rem;
+      }
+
+      .btn {
+        width: 100%;
+      }
+
+      .btn-sm {
+        width: auto;
+      }
+
+      .contract-address-box {
+        font-size: 1.05rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- 頁首 -->
+    <header class="page-header">
+      <div class="header-badges">
+        <span class="tag tag-network">Base Sepolia 測試網（Chain ID: 84532）</span>
+        <span class="tag tag-free">不花真錢（使用測試 ETH）</span>
+      </div>
+      <h1 class="page-title">BugLock 合約部署</h1>
+      <p class="page-desc">
+        這頁會把 <strong>BugReportRegistry</strong> 智慧合約部署到 Base Sepolia 測試網，不花真錢（只需要測試 ETH 付 Gas）。請依序完成下方兩個步驟。
+      </p>
+    </header>
+
+    <!-- 全域訊息／錯誤提示區 -->
+    <section id="messageBox" class="message-box" role="alert" aria-live="polite">
+      <div id="messageText"></div>
+      <div id="messageDetail" class="message-detail"></div>
+      <div id="messageActions" class="message-actions"></div>
+    </section>
+
+    <!-- 步驟 1：連接錢包與確認帳號 -->
+    <section class="step-card">
+      <div class="step-header">
+        <span id="step1Num" class="step-num">1</span>
+        <h2 class="step-title">連接錢包並切換到 Base Sepolia</h2>
+      </div>
+      <p class="step-hint">
+        按下按鈕連接 MetaMask 錢包，系統會自動協助切換（或新增）Base Sepolia 測試網。
+      </p>
+
+      <div class="btn-row">
+        <button id="connectBtn" type="button" class="btn btn-primary">連接錢包</button>
+        <button id="switchNetBtn" type="button" class="btn btn-secondary" style="display: none;">切換回 Base Sepolia</button>
+      </div>
+
+      <!-- 連上後顯示錢包資訊與提醒 -->
+      <div id="walletInfo" class="wallet-info">
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-label">目前連接的錢包地址</div>
+            <div id="walletAddress" class="info-value mono">—</div>
+          </div>
+
+          <div class="info-item">
+            <div class="info-label">目前網路</div>
+            <div id="networkStatus" class="info-value">—</div>
+          </div>
+
+          <div class="info-item">
+            <div class="info-label">Base Sepolia 測試 ETH 餘額</div>
+            <div class="balance-row">
+              <div id="walletBalance" class="balance-value">—</div>
+              <button id="refreshBalanceBtn" type="button" class="btn btn-secondary btn-sm">重新整理餘額</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 維護者醒目提醒框 -->
+        <div class="callout" role="note">
+          <div class="callout-title">重要提醒：請確認這是維護者帳號</div>
+          部署的這個錢包會成為維護者（maintainer），之後只有它能推進報告狀態。請確認這是你 Demo 時要用的維護者帳號。
+        </div>
+
+        <!-- 餘額為 0 警告 -->
+        <div id="zeroBalanceWarn" class="callout callout-danger" role="alert">
+          <div class="callout-title">餘額不足</div>
+          餘額不足，請先領 Base Sepolia 測試 ETH 再部署。領完後可按上方「重新整理餘額」。
+        </div>
+      </div>
+    </section>
+
+    <!-- 步驟 2：部署合約 -->
+    <section class="step-card">
+      <div class="step-header">
+        <span id="step2Num" class="step-num">2</span>
+        <h2 class="step-title">部署 BugLock 合約</h2>
+      </div>
+      <p class="step-hint">
+        確認上方錢包地址與測試 ETH 餘額無誤後，按下大按鈕並在錢包跳出視窗時按「確認」。<strong>只需按一次即可</strong>，不要重複部署。
+      </p>
+
+      <button id="deployBtn" type="button" class="btn btn-deploy" disabled>
+        部署 BugLock 合約
+      </button>
+
+      <!-- 部署進度提示 -->
+      <div id="progressBox" class="progress-box" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <div id="progressText">準備部署中…</div>
+        <div id="txHashWrap" class="tx-link-wrap" style="display: none;"></div>
+      </div>
+    </section>
+
+    <!-- 部署成功結果 -->
+    <section id="resultCard" class="result-card" aria-live="polite">
+      <h2 class="result-title">部署成功！合約已上鏈</h2>
+      <div class="info-label">BugReportRegistry 合約地址（Base Sepolia）</div>
+      <div id="deployedAddress" class="contract-address-box"></div>
+
+      <div class="result-actions">
+        <button id="copyAddressBtn" type="button" class="btn btn-primary">複製地址</button>
+        <a id="baseScanLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+          在 BaseScan 查看合約
+        </a>
+      </div>
+
+      <div class="result-next-step">
+        請把這個合約地址貼回給 Ganganji，我們會把它填進前端網站。
+      </div>
+    </section>
+
+    <footer class="footer-meta">
+      BugReportRegistry（Solidity 0.8.24）｜目標網路：Base Sepolia（84532）
+    </footer>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+  <script>
+    "use strict";
+
+    // =========================================================================
+    // 合約編譯產物（Solidity 0.8.24 實測編譯：BugReportRegistry.sol）
+    // =========================================================================
+    const CONTRACT_ABI = [
+      {
+        "inputs": [],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          }
+        ],
+        "name": "DuplicateReport",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidHash",
+        "type": "error"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "enum BugReportRegistry.Status",
+            "name": "current",
+            "type": "uint8"
+          },
+          {
+            "internalType": "enum BugReportRegistry.Status",
+            "name": "next",
+            "type": "uint8"
+          }
+        ],
+        "name": "InvalidTransition",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "NotMaintainer",
+        "type": "error"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          }
+        ],
+        "name": "ReportNotFound",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "reporter",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "reportCount",
+            "type": "uint256"
+          }
+        ],
+        "name": "ReportSubmitted",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "enum BugReportRegistry.Status",
+            "name": "prevStatus",
+            "type": "uint8"
+          },
+          {
+            "indexed": false,
+            "internalType": "enum BugReportRegistry.Status",
+            "name": "newStatus",
+            "type": "uint8"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "fixedCount",
+            "type": "uint256"
+          }
+        ],
+        "name": "StatusUpdated",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "enum BugReportRegistry.Status",
+            "name": "nextStatus",
+            "type": "uint8"
+          }
+        ],
+        "name": "advanceStatus",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "fixedCount",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          }
+        ],
+        "name": "getReport",
+        "outputs": [
+          {
+            "components": [
+              {
+                "internalType": "address",
+                "name": "reporter",
+                "type": "address"
+              },
+              {
+                "internalType": "enum BugReportRegistry.Status",
+                "name": "status",
+                "type": "uint8"
+              },
+              {
+                "internalType": "uint64",
+                "name": "createdAt",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint64",
+                "name": "updatedAt",
+                "type": "uint64"
+              }
+            ],
+            "internalType": "struct BugReportRegistry.Report",
+            "name": "",
+            "type": "tuple"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "offset",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "limit",
+            "type": "uint256"
+          }
+        ],
+        "name": "getReportHashes",
+        "outputs": [
+          {
+            "internalType": "bytes32[]",
+            "name": "page",
+            "type": "bytes32[]"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "maintainer",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "reportCount",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "reportHash",
+            "type": "bytes32"
+          }
+        ],
+        "name": "submitReport",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ];
+
+    const CONTRACT_BYTECODE = "0x60a060405234801561000f575f80fd5b503360805260805161081a6100335f395f818161010001526102f8015261081a5ff3fe608060405234801561000f575f80fd5b506004361061007a575f3560e01c80636109b629116100585780636109b629146100dd5780636c1fbd5c146100e65780639850d32b146100fb578063fb2ed3451461013a575f80fd5b8063171c4f111461007e578063185c6f84146100a75780631cf14f03146100bd575b5f80fd5b61009161008c366004610609565b61014d565b60405161009e9190610654565b60405180910390f35b6100af5f5481565b60405190815260200161009e565b6100d06100cb3660046106a3565b6101fa565b60405161009e91906106c3565b6100af60015481565b6100f96100f4366004610706565b6102ed565b005b6101227f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b03909116815260200161009e565b6100f9610148366004610609565b6104c9565b604080516080810182525f8082526020820181905291810182905260608101919091525f8281526002602090815260409182902082516080810190935280546001600160a01b03811684529091830190600160a01b900460ff1660038111156101b8576101b8610620565b60038111156101c9576101c9610620565b8152815467ffffffffffffffff600160a81b9091048116602083015260019092015490911660409091015292915050565b600354606090808410158061020d575082155b15610227575050604080515f8152602081019091526102e7565b5f610232848661075f565b90508181111561023f5750805b6102498582610772565b67ffffffffffffffff81111561026157610261610737565b60405190808252806020026020018201604052801561028a578160200160208202803683370190505b509250845b818110156102e357600381815481106102aa576102aa610785565b905f5260205f2001548487836102c09190610772565b815181106102d0576102d0610785565b602090810291909101015260010161028f565b5050505b92915050565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461033657604051639b96b05160e01b815260040160405180910390fd5b5f82815260026020526040812080549091600160a01b90910460ff169081600381111561036557610365610620565b0361038b576040516321b4016360e21b8152600481018590526024015b60405180910390fd5b5f60018260038111156103a0576103a0610620565b1480156103be575060028460038111156103bc576103bc610620565b145b806103f6575060028260038111156103d8576103d8610620565b1480156103f6575060038460038111156103f4576103f4610620565b145b90508061041a5781846040516305fdf05f60e31b8152600401610382929190610799565b82548490849060ff60a01b1916600160a01b83600381111561043e5761043e610620565b021790555060018301805467ffffffffffffffff19164267ffffffffffffffff16179055600384600381111561047657610476610620565b036104845760018054810190555b847f9ef7966ce15872a318ba71ffb271ab358c5847e8022f4121cd3687626b4f33db83866001546040516104ba939291906107bb565b60405180910390a25050505050565b806104e6576040516257c03760e51b815260040160405180910390fd5b5f818152600260205260408120908154600160a01b900460ff16600381111561051157610511610620565b1461053257604051636b7cffe560e01b815260048101839052602401610382565b805467ffffffffffffffff42908116600160a81b810267ffffffffffffffff60a81b19600160a01b60ff60a01b19339081166001600160a81b03199097169690961717161784556001808501805467ffffffffffffffff19169092179091556003805480830182555f9182527fc2575a0e9e593c00f959f8c92f12db2869c3395a3b0502d05e2516446f71f85b0186905580549091019081905560405190815290919084907f67cc0f0e26ea536383de907446f63352fe610241f4221e698fd2e9ada6e5144e9060200160405180910390a3505050565b5f60208284031215610619575f80fd5b5035919050565b634e487b7160e01b5f52602160045260245ffd5b6004811061065057634e487b7160e01b5f52602160045260245ffd5b9052565b81516001600160a01b03168152602080830151608083019161067890840182610634565b50604083015167ffffffffffffffff8082166040850152806060860151166060850152505092915050565b5f80604083850312156106b4575f80fd5b50508035926020909101359150565b602080825282518282018190525f9190848201906040850190845b818110156106fa578351835292840192918401916001016106de565b50909695505050505050565b5f8060408385031215610717575f80fd5b8235915060208301356004811061072c575f80fd5b809150509250929050565b634e487b7160e01b5f52604160045260245ffd5b634e487b7160e01b5f52601160045260245ffd5b808201808211156102e7576102e761074b565b818103818111156102e7576102e761074b565b634e487b7160e01b5f52603260045260245ffd5b604081016107a78285610634565b6107b46020830184610634565b9392505050565b606081016107c98286610634565b6107d66020830185610634565b82604083015294935050505056fea26469706673582212208f64e0c1df2e3683284e52b99685413c357c97d160bf25de3ef6c356f8e2debf64736f6c63430008180033";
+
+    // =========================================================================
+    // Base Sepolia 網路設定
+    // =========================================================================
+    const BASE_SEPOLIA = {
+      chainIdDec: 84532,
+      chainIdBigInt: 84532n,
+      chainIdHex: "0x14a34",
+      chainName: "Base Sepolia",
+      rpcUrl: "https://sepolia.base.org",
+      explorerUrl: "https://sepolia.basescan.org",
+      nativeCurrency: {
+        name: "Ether",
+        symbol: "ETH",
+        decimals: 18
+      }
+    };
+
+    // =========================================================================
+    // 頁面狀態與 DOM 參照
+    // =========================================================================
+    const state = {
+      address: null,
+      chainId: null,
+      balanceWei: null,
+      isConnecting: false,
+      isDeploying: false,
+      isDeployed: false,
+      deployedAddress: null
+    };
+
+    const el = {
+      messageBox: document.getElementById("messageBox"),
+      messageText: document.getElementById("messageText"),
+      messageDetail: document.getElementById("messageDetail"),
+      messageActions: document.getElementById("messageActions"),
+
+      step1Num: document.getElementById("step1Num"),
+      step2Num: document.getElementById("step2Num"),
+
+      connectBtn: document.getElementById("connectBtn"),
+      switchNetBtn: document.getElementById("switchNetBtn"),
+      walletInfo: document.getElementById("walletInfo"),
+      walletAddress: document.getElementById("walletAddress"),
+      networkStatus: document.getElementById("networkStatus"),
+      walletBalance: document.getElementById("walletBalance"),
+      refreshBalanceBtn: document.getElementById("refreshBalanceBtn"),
+      zeroBalanceWarn: document.getElementById("zeroBalanceWarn"),
+
+      deployBtn: document.getElementById("deployBtn"),
+      progressBox: document.getElementById("progressBox"),
+      progressText: document.getElementById("progressText"),
+      txHashWrap: document.getElementById("txHashWrap"),
+
+      resultCard: document.getElementById("resultCard"),
+      deployedAddress: document.getElementById("deployedAddress"),
+      copyAddressBtn: document.getElementById("copyAddressBtn"),
+      baseScanLink: document.getElementById("baseScanLink")
+    };
+
+    // =========================================================================
+    // 訊息顯示與錯誤翻譯
+    // =========================================================================
+    function showMessage(type, text, detail = "") {
+      el.messageBox.className = `message-box visible type-${type}`;
+      el.messageText.textContent = text;
+      el.messageDetail.textContent = detail;
+      el.messageDetail.style.display = detail ? "block" : "none";
+      el.messageActions.innerHTML = "";
+    }
+
+    function clearMessage() {
+      el.messageBox.className = "message-box";
+      el.messageText.textContent = "";
+      el.messageDetail.textContent = "";
+      el.messageDetail.style.display = "none";
+      el.messageActions.innerHTML = "";
+    }
+
+    function truncateText(str, maxLen = 180) {
+      if (!str) return "";
+      const clean = String(str).replace(/\s+/g, " ").trim();
+      return clean.length > maxLen ? clean.slice(0, maxLen) + "…" : clean;
+    }
+
+    function extractErrorCode(err) {
+      if (!err) return null;
+      return (
+        err.code ??
+        err.info?.error?.code ??
+        err.data?.originalError?.code ??
+        err.error?.code ??
+        null
+      );
+    }
+
+    function extractRawMessage(err) {
+      if (!err) return "";
+      return (
+        err.shortMessage ||
+        err.reason ||
+        err.info?.error?.message ||
+        err.message ||
+        String(err)
+      );
+    }
+
+    function formatFriendlyError(err) {
+      const code = extractErrorCode(err);
+      const raw = extractRawMessage(err);
+      const rawLower = raw.toLowerCase();
+
+      if (
+        code === 4001 ||
+        code === "ACTION_REJECTED" ||
+        rawLower.includes("user rejected") ||
+        rawLower.includes("user denied")
+      ) {
+        return {
+          text: "你已取消簽名，沒有部署，可以重新按。",
+          detail: ""
+        };
+      }
+
+      if (
+        code === "INSUFFICIENT_FUNDS" ||
+        rawLower.includes("insufficient funds")
+      ) {
+        return {
+          text: "測試 ETH 不足，請先領水龍頭。",
+          detail: ""
+        };
+      }
+
+      if (
+        code === "WRONG_NETWORK" ||
+        code === "NETWORK_ERROR" ||
+        rawLower.includes("network changed") ||
+        rawLower.includes("chain mismatch")
+      ) {
+        return {
+          text: "請切換到 Base Sepolia。",
+          detail: ""
+        };
+      }
+
+      return {
+        text: "操作失敗，請檢查錢包狀態後再試一次。",
+        detail: truncateText(raw, 180)
+      };
+    }
+
+    // =========================================================================
+    // 工具函式
+    // =========================================================================
+    function formatEth6(balanceWei) {
+      const full = ethers.formatEther(balanceWei);
+      const parts = full.split(".");
+      const intPart = parts[0] || "0";
+      const decPart = (parts[1] || "").padEnd(6, "0").slice(0, 6);
+      return `${intPart}.${decPart}`;
+    }
+
+    function parseChainId(chainIdValue) {
+      if (typeof chainIdValue === "bigint") return Number(chainIdValue);
+      if (typeof chainIdValue === "number") return chainIdValue;
+      if (typeof chainIdValue === "string") {
+        return chainIdValue.startsWith("0x")
+          ? parseInt(chainIdValue, 16)
+          : parseInt(chainIdValue, 10);
+      }
+      return null;
+    }
+
+    function isOnBaseSepolia() {
+      return state.chainId === BASE_SEPOLIA.chainIdDec;
+    }
+
+    // =========================================================================
+    // UI 狀態同步
+    // =========================================================================
+    function renderUI() {
+      const hasWallet = Boolean(state.address);
+      const onBaseSepolia = isOnBaseSepolia();
+      const hasZeroBalance = state.balanceWei !== null && state.balanceWei === 0n;
+      const hasEnoughBalance = state.balanceWei !== null && state.balanceWei > 0n;
+
+      // 步驟 1 按鈕與狀態
+      if (!window.ethereum) {
+        el.connectBtn.disabled = true;
+        el.connectBtn.textContent = "請先安裝 MetaMask";
+      } else if (state.isConnecting) {
+        el.connectBtn.disabled = true;
+        el.connectBtn.textContent = "連接中…";
+      } else if (hasWallet) {
+        el.connectBtn.disabled = false;
+        el.connectBtn.textContent = "重新整理錢包狀態";
+      } else {
+        el.connectBtn.disabled = false;
+        el.connectBtn.textContent = "連接錢包";
+      }
+
+      el.switchNetBtn.style.display = hasWallet && !onBaseSepolia ? "inline-flex" : "none";
+
+      // 錢包資訊面板
+      if (hasWallet) {
+        el.walletInfo.classList.add("visible");
+        el.walletAddress.textContent = state.address;
+
+        if (onBaseSepolia) {
+          el.networkStatus.innerHTML = '<span class="network-pill ok">Base Sepolia（84532）</span>';
+        } else {
+          const chainLabel = state.chainId !== null ? `Chain ID: ${state.chainId}` : "未知網路";
+          el.networkStatus.innerHTML = `<span class="network-pill bad">非 Base Sepolia（${chainLabel}）</span>`;
+        }
+
+        if (!onBaseSepolia) {
+          el.walletBalance.textContent = "請先切換到 Base Sepolia";
+          el.walletBalance.classList.remove("zero");
+          el.zeroBalanceWarn.classList.remove("visible");
+        } else if (state.balanceWei === null) {
+          el.walletBalance.textContent = "讀取中…";
+          el.walletBalance.classList.remove("zero");
+          el.zeroBalanceWarn.classList.remove("visible");
+        } else {
+          el.walletBalance.textContent = `${formatEth6(state.balanceWei)} ETH`;
+          if (hasZeroBalance) {
+            el.walletBalance.classList.add("zero");
+            el.zeroBalanceWarn.classList.add("visible");
+          } else {
+            el.walletBalance.classList.remove("zero");
+            el.zeroBalanceWarn.classList.remove("visible");
+          }
+        }
+
+        el.step1Num.classList.toggle("done", onBaseSepolia && hasEnoughBalance);
+      } else {
+        el.walletInfo.classList.remove("visible");
+        el.zeroBalanceWarn.classList.remove("visible");
+        el.step1Num.classList.remove("done");
+      }
+
+      // 步驟 2 部署按鈕（成功後永久停用）
+      if (state.isDeployed) {
+        el.deployBtn.disabled = true;
+        el.deployBtn.classList.add("deployed");
+        el.deployBtn.textContent = "已部署完成，不要再按";
+        el.step2Num.classList.add("done");
+      } else if (state.isDeploying) {
+        el.deployBtn.disabled = true;
+        el.deployBtn.classList.remove("deployed");
+        el.deployBtn.textContent = "部署進行中…";
+      } else {
+        el.deployBtn.classList.remove("deployed");
+        el.deployBtn.textContent = "部署 BugLock 合約";
+        const canDeploy = Boolean(
+          window.ethereum &&
+          typeof ethers !== "undefined" &&
+          hasWallet &&
+          onBaseSepolia &&
+          hasEnoughBalance
+        );
+        el.deployBtn.disabled = !canDeploy;
+      }
+
+      // 成功結果卡片
+      if (state.isDeployed && state.deployedAddress) {
+        el.resultCard.classList.add("visible");
+        el.deployedAddress.textContent = state.deployedAddress;
+        el.baseScanLink.href = `${BASE_SEPOLIA.explorerUrl}/address/${state.deployedAddress}`;
+      }
+    }
+
+    function setProgress(visible, text = "", txHash = "") {
+      if (!visible) {
+        el.progressBox.classList.remove("visible");
+        el.txHashWrap.style.display = "none";
+        el.txHashWrap.innerHTML = "";
+        return;
+      }
+      el.progressBox.classList.add("visible");
+      el.progressText.textContent = text;
+      if (txHash) {
+        const txUrl = `${BASE_SEPOLIA.explorerUrl}/tx/${txHash}`;
+        el.txHashWrap.style.display = "block";
+        el.txHashWrap.innerHTML = `交易雜湊：<a href="${txUrl}" target="_blank" rel="noopener noreferrer">${txHash}</a>`;
+      } else {
+        el.txHashWrap.style.display = "none";
+        el.txHashWrap.innerHTML = "";
+      }
+    }
+
+    // =========================================================================
+    // 網路切換與餘額讀取
+    // =========================================================================
+    async function ensureBaseSepolia() {
+      const currentHex = await window.ethereum.request({ method: "eth_chainId" });
+      if (parseChainId(currentHex) === BASE_SEPOLIA.chainIdDec) {
+        state.chainId = BASE_SEPOLIA.chainIdDec;
+        return true;
+      }
+
+      try {
+        await window.ethereum.request({
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: BASE_SEPOLIA.chainIdHex }]
+        });
+        state.chainId = BASE_SEPOLIA.chainIdDec;
+        return true;
+      } catch (switchErr) {
+        const code = extractErrorCode(switchErr);
+        if (code === 4902) {
+          await window.ethereum.request({
+            method: "wallet_addEthereumChain",
+            params: [
+              {
+                chainId: BASE_SEPOLIA.chainIdHex,
+                chainName: BASE_SEPOLIA.chainName,
+                nativeCurrency: BASE_SEPOLIA.nativeCurrency,
+                rpcUrls: [BASE_SEPOLIA.rpcUrl],
+                blockExplorerUrls: [BASE_SEPOLIA.explorerUrl]
+              }
+            ]
+          });
+          state.chainId = BASE_SEPOLIA.chainIdDec;
+          return true;
+        }
+        throw switchErr;
+      }
+    }
+
+    async function refreshWalletState() {
+      if (!window.ethereum || !state.address) {
+        renderUI();
+        return;
+      }
+
+      try {
+        const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+        state.chainId = parseChainId(chainHex);
+
+        if (!isOnBaseSepolia()) {
+          state.balanceWei = null;
+          renderUI();
+          showMessage("warn", "目前不在 Base Sepolia 測試網，請切換到 Base Sepolia。");
+          return;
+        }
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const balanceWei = await provider.getBalance(state.address);
+        state.balanceWei = balanceWei;
+        renderUI();
+      } catch (err) {
+        const friendly = formatFriendlyError(err);
+        showMessage("error", friendly.text, friendly.detail);
+        renderUI();
+      }
+    }
+
+    // =========================================================================
+    // 事件處理：連接錢包 / 切換網路 / 部署 / 複製
+    // =========================================================================
+    async function handleConnectWallet() {
+      if (!window.ethereum) {
+        showMessage(
+          "error",
+          "偵測不到錢包擴充功能，請先安裝 MetaMask 瀏覽器擴充功能後重新整理本頁。"
+        );
+        renderUI();
+        return;
+      }
+
+      if (typeof ethers === "undefined") {
+        showMessage("error", "ethers.js 載入失敗，請確認網路連線後重新整理頁面。");
+        return;
+      }
+
+      if (state.isConnecting) return;
+      state.isConnecting = true;
+      clearMessage();
+      renderUI();
+
+      try {
+        const accounts = await window.ethereum.request({
+          method: "eth_requestAccounts"
+        });
+
+        if (!accounts || accounts.length === 0) {
+          state.address = null;
+          state.balanceWei = null;
+          showMessage("warn", "尚未選擇任何錢包帳號，請重新連接錢包。");
+          return;
+        }
+
+        state.address = ethers.getAddress(accounts[0]);
+        await ensureBaseSepolia();
+        await refreshWalletState();
+
+        if (isOnBaseSepolia()) {
+          clearMessage();
+        }
+      } catch (err) {
+        const friendly = formatFriendlyError(err);
+        showMessage("error", friendly.text, friendly.detail);
+        // 若帳號已取得但使用者取消切換網路，仍更新目前網路狀態
+        if (state.address) {
+          try {
+            const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+            state.chainId = parseChainId(chainHex);
+          } catch (_) {
+            // 忽略次要錯誤
+          }
+        }
+      } finally {
+        state.isConnecting = false;
+        renderUI();
+      }
+    }
+
+    async function handleSwitchNetwork() {
+      if (!window.ethereum) return;
+      clearMessage();
+      try {
+        await ensureBaseSepolia();
+        await refreshWalletState();
+        if (isOnBaseSepolia()) {
+          showMessage("info", "已切換到 Base Sepolia 測試網。");
+        }
+      } catch (err) {
+        const friendly = formatFriendlyError(err);
+        showMessage("error", friendly.text, friendly.detail);
+      } finally {
+        renderUI();
+      }
+    }
+
+    async function handleDeployContract() {
+      // 嚴格防止重複部署
+      if (state.isDeployed || state.isDeploying) {
+        return;
+      }
+
+      if (!window.ethereum || !state.address) {
+        showMessage("error", "請先連接錢包。");
+        return;
+      }
+
+      if (typeof ethers === "undefined") {
+        showMessage("error", "ethers.js 尚未載入，請重新整理頁面。");
+        return;
+      }
+
+      clearMessage();
+      state.isDeploying = true;
+      renderUI();
+      setProgress(true, "檢查網路與餘額中…");
+
+      try {
+        const chainHex = await window.ethereum.request({ method: "eth_chainId" });
+        state.chainId = parseChainId(chainHex);
+
+        if (!isOnBaseSepolia()) {
+          const err = new Error("Wrong network");
+          err.code = "WRONG_NETWORK";
+          throw err;
+        }
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const currentBalance = await provider.getBalance(state.address);
+        state.balanceWei = currentBalance;
+
+        if (currentBalance === 0n) {
+          renderUI();
+          showMessage("error", "測試 ETH 不足，請先領水龍頭。");
+          return;
+        }
+
+        const signer = await provider.getSigner();
+        const factory = new ethers.ContractFactory(CONTRACT_ABI, CONTRACT_BYTECODE, signer);
+
+        setProgress(true, "等待錢包簽名…（請在 MetaMask 視窗中按確認）");
+        const contract = await factory.deploy();
+
+        const deployTx = contract.deploymentTransaction();
+        const txHash = deployTx ? deployTx.hash : "";
+        setProgress(true, "交易已送出，等待上鏈確認…（約需數秒，請勿關閉頁面）", txHash);
+
+        await contract.waitForDeployment();
+        const deployedAddr = await contract.getAddress();
+
+        state.isDeployed = true;
+        state.deployedAddress = deployedAddr;
+
+        // 部署成功後順手更新餘額顯示
+        try {
+          state.balanceWei = await provider.getBalance(state.address);
+        } catch (_) {
+          // 餘額更新失敗不影響成功結果顯示
+        }
+
+        setProgress(false);
+        showMessage("success", "BugLock 合約部署完成！請複製下方合約地址貼回給 Ganganji。");
+        renderUI();
+        el.resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch (err) {
+        setProgress(false);
+        const friendly = formatFriendlyError(err);
+        showMessage("error", friendly.text, friendly.detail);
+      } finally {
+        state.isDeploying = false;
+        renderUI();
+      }
+    }
+
+    async function handleCopyAddress() {
+      if (!state.deployedAddress) return;
+      const addr = state.deployedAddress;
+
+      let copied = false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(addr);
+          copied = true;
+        } catch (_) {
+          copied = false;
+        }
+      }
+
+      if (!copied) {
+        const tempInput = document.createElement("textarea");
+        tempInput.value = addr;
+        tempInput.setAttribute("readonly", "");
+        tempInput.style.position = "fixed";
+        tempInput.style.left = "-9999px";
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        try {
+          copied = document.execCommand("copy");
+        } catch (_) {
+          copied = false;
+        }
+        document.body.removeChild(tempInput);
+      }
+
+      if (copied) {
+        el.copyAddressBtn.textContent = "已複製";
+        setTimeout(() => {
+          el.copyAddressBtn.textContent = "複製地址";
+        }, 2200);
+      } else {
+        showMessage("warn", "瀏覽器不允許自動複製，請直接點選上方合約地址手動複製。");
+      }
+    }
+
+    // =========================================================================
+    // 錢包事件監聽（accountsChanged / chainChanged）
+    // =========================================================================
+    function bindWalletEvents() {
+      if (!window.ethereum || typeof window.ethereum.on !== "function") return;
+
+      window.ethereum.on("accountsChanged", async (accounts) => {
+        if (!accounts || accounts.length === 0) {
+          state.address = null;
+          state.balanceWei = null;
+          if (!state.isDeployed) {
+            showMessage("warn", "錢包已中斷連接，請重新按「連接錢包」。");
+          }
+          renderUI();
+          return;
+        }
+
+        try {
+          state.address = ethers.getAddress(accounts[0]);
+        } catch (_) {
+          state.address = accounts[0];
+        }
+        state.balanceWei = null;
+        renderUI();
+        await refreshWalletState();
+        if (isOnBaseSepolia() && !state.isDeployed) {
+          showMessage("info", "已切換錢包帳號，請確認這是不是你要用的維護者帳號。");
+        }
+      });
+
+      window.ethereum.on("chainChanged", async (chainIdHex) => {
+        state.chainId = parseChainId(chainIdHex);
+        state.balanceWei = null;
+        renderUI();
+
+        if (!isOnBaseSepolia()) {
+          showMessage("warn", "你已切離 Base Sepolia，請切換到 Base Sepolia 測試網。");
+          return;
+        }
+
+        if (state.address) {
+          await refreshWalletState();
+          if (!state.isDeployed) {
+            showMessage("info", "已切回 Base Sepolia，餘額已更新。");
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 初始化
+    // =========================================================================
+    function init() {
+      el.connectBtn.addEventListener("click", handleConnectWallet);
+      el.switchNetBtn.addEventListener("click", handleSwitchNetwork);
+      el.refreshBalanceBtn.addEventListener("click", refreshWalletState);
+      el.deployBtn.addEventListener("click", handleDeployContract);
+      el.copyAddressBtn.addEventListener("click", handleCopyAddress);
+
+      if (typeof ethers === "undefined") {
+        showMessage("error", "ethers.js 函式庫未能載入，請確認網路連線後重新整理。");
+      } else if (!window.ethereum) {
+        showMessage(
+          "warn",
+          "偵測不到 MetaMask 錢包，請先安裝 MetaMask 瀏覽器擴充功能後再重新整理本頁。"
+        );
+      } else {
+        bindWalletEvents();
+      }
+
+      renderUI();
+    }
+
+    init();
+  </script>
+</body>
+</html>
